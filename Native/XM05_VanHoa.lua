@@ -41,13 +41,11 @@ local DEFAULT_VANHOA_MACRO = [[
 -- 3. Mở màn: Thủy Nguyệt (off-GCD)
 /skill [nocd:Thủy Nguyệt Vô Gian,nombuff:Lan Thôi Ngọc Chiết] Thủy Nguyệt Vô Gian
 
--- 4. Giai đoạn 1: Mở màn phủ đủ 3 DOT, cast 1 lần Dương Minh Chỉ trước khi Nổ Ngọc Thạch đợt đầu
+-- 4. Mở màn phủ đủ 3 DOT. Ngọc Thạch cần Tứ Du còn ít nhất 6 giây.
 /skill [buff:Thủy Nguyệt Vô Gian,nombuff:Lan Thôi Ngọc Chiết] Lan Thôi Ngọc Chiết
 /skill [nombuff:Thương Dương Chỉ] Thương Dương Chỉ
 /skill [nombuff:Chung Linh Dục Tú] Chung Linh Dục Tú
 /skill [mbuff:Thương Dương Chỉ,mbuff:Chung Linh Dục Tú,nocd:Ngọc Thạch Câu Phần,nombuff:Lan Thôi Ngọc Chiết] Lan Thôi Ngọc Chiết
-/skill [mbuff:Lan Thôi Ngọc Chiết,mbuff:Thương Dương Chỉ,mbuff:Chung Linh Dục Tú,nocd:Loạn Tửu Thanh Hà,lastcast:Dương Minh Chỉ] Ngọc Thạch Câu Phần
-/skill [mbuff:Lan Thôi Ngọc Chiết,mbuff:Thương Dương Chỉ,mbuff:Chung Linh Dục Tú,nocd:Loạn Tửu Thanh Hà] Dương Minh Chỉ
 
 -- 5. Giai đoạn 2: Kích hoạt Loạn Tửu Thanh Hà:
 -- CHỈ BẬT KHI NGỌC THẠCH VỪA NỔ (đang CD) VÀ ĐÃ PHỦ ĐỦ 2 DOT (Thương Dương & Chung Linh)
@@ -58,14 +56,15 @@ local DEFAULT_VANHOA_MACRO = [[
 /skill [buff:Loạn Tửu Thanh Hà,nombuff:Thương Dương Chỉ] Thương Dương Chỉ
 /skill [buff:Loạn Tửu Thanh Hà,nombuff:Chung Linh Dục Tú] Chung Linh Dục Tú
 -- b) Cuối Loạn Tửu <=2s: nổ trực tiếp 2 DOT còn >=5s, không thêm Lan Thôi
-/skill [buff:Loạn Tửu Thanh Hà,bufftime:Loạn Tửu Thanh Hà<=2,mbufftime:Thương Dương Chỉ>=5,mbufftime:Chung Linh Dục Tú>=5,nocd:Ngọc Thạch Câu Phần] Ngọc Thạch Câu Phần
+/skill [buff:Loạn Tửu Thanh Hà,bufftime:Loạn Tửu Thanh Hà<=2,mbufftime:Thương Dương Chỉ>=5,mbufftime:Chung Linh Dục Tú>=5,nocd:Ngọc Thạch Câu Phần,bufftime:1239>=6] Ngọc Thạch Câu Phần
 -- c) Chỉ làm mới Phệ Cốt khi mất / còn <=4s; không chèn Thương Dương để gom tầng
 -- d) Khi chưa cần nổ Ngọc Thạch: CHỈ ĐÁNH DƯƠNG MINH CHỈ!
 /skill [buff:Loạn Tửu Thanh Hà] Dương Minh Chỉ
 
 -- 7. Giai đoạn 4: Vòng lặp bình ổn (ngoài Loạn Tửu)
+/skill [nobuff:Loạn Tửu Thanh Hà,mbuff:Lan Thôi Ngọc Chiết,mbuff:Thương Dương Chỉ,mbuff:Chung Linh Dục Tú,nocd:Ngọc Thạch Câu Phần,bufftime:1239>=6] Ngọc Thạch Câu Phần
+/skill [nobuff:Loạn Tửu Thanh Hà,mbuff:Lan Thôi Ngọc Chiết,mbuff:Thương Dương Chỉ,mbuff:Chung Linh Dục Tú,nocd:Ngọc Thạch Câu Phần,nobuff:1239;nobuff:Loạn Tửu Thanh Hà,mbuff:Lan Thôi Ngọc Chiết,mbuff:Thương Dương Chỉ,mbuff:Chung Linh Dục Tú,nocd:Ngọc Thạch Câu Phần,bufftime:1239<6] Dương Minh Chỉ
 /skill [tnobuff:Phệ Cốt;tbufftime:Phệ Cốt<3] Thương Dương Chỉ
-/skill [mbuff:Lan Thôi Ngọc Chiết,mbuff:Thương Dương Chỉ,mbuff:Chung Linh Dục Tú] Ngọc Thạch Câu Phần
 /skill [mbuff:Thương Dương Chỉ,mbuff:Chung Linh Dục Tú,nocd:Ngọc Thạch Câu Phần,nombuff:Lan Thôi Ngọc Chiết] Lan Thôi Ngọc Chiết
 
 -- 8. Di chuyển (Instant Cast - zero downtime)
@@ -79,14 +78,15 @@ local function Create(deps)
 local CheckPrepare = deps.CheckPrepare
 local GetCurrentTargetObject = deps.GetCurrentTargetObject
 local XMCore_Sys = deps.XMCore_Sys
+local CombatTrace = xMacro.DebugCombatChat == true and XMCore_Sys
 local XMCore_UseEquipSlot = deps.XMCore_UseEquipSlot
 local tLastCast = deps.tLastCast
 local tSkillCastFrame = deps.tSkillCastFrame
 local tVanHoaCycle = {}
 local nCLRequest = 0
 local function CLLog(p, phase, detail)
-    if p and p.skill == 189 and XMCore_Sys then
-        XMCore_Sys(string.format("[xMacro CL] req=%s target=%s frame=%s %s %s",
+    if p and p.skill == 189 and CombatTrace then
+        CombatTrace(string.format("[xMacro CL] req=%s target=%s frame=%s %s %s",
             tostring(p.request), tostring(p.target),
             tostring((GetLogicFrameCount and GetLogicFrameCount()) or 0), phase, detail or ""))
     end
@@ -109,11 +109,6 @@ if RegisterEvent then
             and tonumber(arg0) == tonumber(me.dwID) and tonumber(arg1) == 189 then
             p.castEvent = (GetLogicFrameCount and GetLogicFrameCount()) or 0
             CLLog(p, "CAST_EVENT", p.dotOK and "game reported skill; DOT already observed" or "game reported skill; waiting for DOT")
-        end
-        if me and tonumber(arg0) == tonumber(me.dwID) and tonumber(arg1) == 179 then
-            if tVanHoaCycle and tVanHoaCycle.firstNTFrame == nil then
-                tVanHoaCycle.openerDMC = true
-            end
         end
     end)
 end
@@ -381,10 +376,9 @@ local function Run(szName)
             cycle.afterNT, cycle.dots, cycle.nt, cycle.pendingDOT = true, {}, nil, nil
             cycle.lateDots = {}
             if p.fullDOTs then cycle.firstNTFrame = cycle.firstNTFrame or nCurFrame end
-            cycle.openerDMC = nil
             cycle.ltDone = HasLoanTuuBuff() or not IsSkillReady(LT_SKILL_ID)
             cycle.ltPhase = nil
-            if XMCore_Sys then XMCore_Sys("[xMacro LT] NT_CONFIRMED target="..tostring(dwTargetID)
+            if CombatTrace then CombatTrace("[xMacro LT] NT_CONFIRMED target="..tostring(dwTargetID)
                 .." evidence="..(p.castEvent and "CAST_EVENT" or "CD_RISE")) end
         elseif nCurFrame - p.frame >= 48 then
             cycle.nt = nil
@@ -404,7 +398,7 @@ local function Run(szName)
                 or (b.nStartFrame and b.nStartFrame >= d.frame and b.nStartFrame ~= d.starting)) then
                 d.confirmed = true
                 cycle.dots[id], cycle.lateDots[id] = d, nil
-                if XMCore_Sys then XMCore_Sys("[xMacro LT] NEW_DOT_OK buff="..tostring(id)
+                if CombatTrace then CombatTrace("[xMacro LT] NEW_DOT_OK buff="..tostring(id)
                     .." target="..tostring(dwTargetID).." end="..tostring(b.nEndFrame)
                     .." late="..tostring(d == late)) end
             elseif d ~= late and nCurFrame - d.frame >= 80 and not (cycle.pendingDOT
@@ -589,12 +583,12 @@ local function Run(szName)
         else phase="READY_FOR_LT" end
         if phase ~= cycle.ltPhase then
             cycle.ltPhase = phase
-            if XMCore_Sys then XMCore_Sys("[xMacro LT] "..phase.." target="..tostring(dwTargetID)) end
+            if CombatTrace then CombatTrace("[xMacro LT] "..phase.." target="..tostring(dwTargetID)) end
         end
     end
 
-    local isOpener = (cycle.firstNTFrame == nil and not cycle.afterNT)
-    local hasOpenerDMC = (cycle.openerDMC == true or lastcast(179))
+    local nTuDuTime = GetPlayerBuffTime(1239)
+    local bTuDuReady = nTuDuTime >= 6
     local okLTLevel, ltLevel = pcall(function() return me.GetSkillLevel(LT_SKILL_ID) end)
     local diag = {
         version=11,frame=nCurFrame,target=dwTargetID,buffs_known=targetBuffsKnown,
@@ -607,7 +601,7 @@ local function Run(szName)
         phe_urgent=bPheUrgent == true,phe_build=bPheBuild == true,phe_wait=bPheGrace,
         first_nt_frame=cycle.firstNTFrame or 0,lt_gate=CanActivateLT() == true,
         after_nt=cycle.afterNT == true,nt_pending=cycle.nt ~= nil,nt_cd=nNTCD,
-        opener_dmc=hasOpenerDMC == true,
+        tu_du_time=nTuDuTime,
         pending_dot=cycle.pendingDOT and cycle.pendingDOT.skill or 0,
         need_td=NeedReapply(666) == true,need_cl=NeedReapply(714) == true,
         has_td=HasTargetBuff(666),has_cl=HasTargetBuff(714),cl_guard=cycle.clGuard ~= nil,
@@ -644,11 +638,11 @@ local function Run(szName)
     if (bIsPreparing or bIsOT) and CanStopAppliedDOT(dwPrepSkillID) then
         if cycle.stopAttempt then diag.decision="WAIT_DOT_STOP_ACK";return false end
         cycle.stopAttempt={frame=nCurFrame,reason="DOT_ALREADY_APPLIED"}
-        if XMCore_Sys then XMCore_Sys("[xMacro DOT] STOP reason=DOT_ALREADY_APPLIED current="..tostring(dwPrepSkillID)) end
+        if CombatTrace then CombatTrace("[xMacro DOT] STOP reason=DOT_ALREADY_APPLIED current="..tostring(dwPrepSkillID)) end
         local stopped,result=pcall(function() return me.StopCurrentAction() end)
         if not stopped or result == false then
             diag.decision="DOT_STOP_REJECTED"
-            if XMCore_Sys then XMCore_Sys("[xMacro DOT] STOP_REJECTED; wait for current cast") end
+            if CombatTrace then CombatTrace("[xMacro DOT] STOP_REJECTED; wait for current cast") end
             return false
         end
         local ok,preparing=pcall(function() return me.GetSkillPrepareState() end)
@@ -785,14 +779,17 @@ local function Run(szName)
         return false
     end
 
-    -- Stable Lan Thoi -> NT handoff takes priority over another filler cast.
     local bHas666 = HasTargetBuff(666, "Thuong Duong")
     local bHas714 = HasTargetBuff(714, "Chung Linh")
     local bHasLanThoi = HasTargetLanThoi()
 
-    if not HasLoanTuuBuff() and (not isOpener or hasOpenerDMC) and lastcast(190) and bHas666
+    -- When three DOTs are up, refresh Tứ Du before detonating if needed.
+    if not HasLoanTuuBuff() and bHas666
         and bHas714 and bHasLanThoi and IsSkillReady(182) then
-        return Cast(182, "Ngoc Thach Cau Phan")
+        if bTuDuReady then return Cast(182, "Ngoc Thach Cau Phan") end
+        if (not bMoving or HasThuyNguyetBuff()) and IsSkillReady(179) then
+            return Cast(179, "Duong Minh Chi")
+        end
     end
 
     -- I. PHỦ 3-DOT TỨC THỜI (HỖ TRỢ CẢ LOẠN TỬU VÀ THỦY NGUYỆT 0s VẬN KHÍ):
@@ -800,6 +797,12 @@ local function Run(szName)
     -- During LT, detonate two DOTs directly near buff end; never add Lan Thoi.
     -- A main DOT with less than 5s remaining vetoes this detonation.
     if HasLoanTuuBuff() then
+        if CanDetonateLT() and IsSkillReady(182) then
+            if bTuDuReady then return Cast(182, "Ngoc Thach Cau Phan") end
+            if (not bMoving or HasPlayerBuff(2726) or HasThuyNguyetBuff()) and IsSkillReady(179) then
+                return Cast(179, "Duong Minh Chi")
+            end
+        end
         -- 1. Buff lai Thuong Duong Chi neu bi no DOT / thieu DOT
         if bNeedTD
             and not (cycle.dots[666] and not cycle.dots[666].confirmed) and IsSkillReady(180) then
@@ -809,12 +812,6 @@ local function Run(szName)
         -- 2. Buff lai Chung Linh Duc Tu neu bi no DOT / thieu DOT (tuc thoi 0s duoi Loan Tuu)
         if not NeedReapply(666) and not HasTargetBuff(714, "Chung Linh") and not (cycle.dots[714] and not cycle.dots[714].confirmed) and IsSkillReady(189) then
             if CanRequestCL() then return Cast(189, "Chung Linh Duc Tu") end
-        end
-
-        -- 3. Kiem tra xem DA DEN LUC CAN NO NGOC THACH CHUA:
-
-        if CanDetonateLT() and IsSkillReady(182) then
-            return Cast(182, "Ngoc Thach Cau Phan")
         end
 
         -- 4. Khi chua can no Ngoc Thach: CHI CAN DANH DUONG MINH CHI (179)!
@@ -867,19 +864,6 @@ local function Run(szName)
         end
     end
 
-    -- J. KÍCH NỔ NGỌC THẠCH CÂU PHẦN (ID 182):
-    -- Opener: Khi đã đủ 3 DOT, phải cast 1 lần Dương Minh Chỉ trước khi nổ Ngọc Thạch.
-    if not HasLoanTuuBuff() and bHas666 and bHasLanThoi and bHas714 then
-        if isOpener and not hasOpenerDMC then
-            if (not bMoving or HasPlayerBuff(2726) or HasThuyNguyetBuff()) and IsSkillReady(179) then
-                return Cast(179, "Duong Minh Chi")
-            end
-        elseif IsSkillReady(182) then
-            -- Outside LT, the opener/stable rotation still requires three DOTs.
-            return Cast(182, "Ngoc Thach Cau Phan")
-        end
-    end
-
     -- K. Toi uu hoa khi DI CHUYEN (Moving - zero downtime):
     if bMoving then
         -- 1. Neu co buff tuc thoi tu Loan Tuu hoac Thuy Nguyet thi van ban duoc Duong Minh Chi
@@ -902,7 +886,7 @@ local function Run(szName)
     return false
     end
 
-    local id, name, pendant = SelectSkill()
+    local id, _, pendant = SelectSkill()
     diag.selected=id or 0
     diag.target_preparing=tar and CheckPrepare(tar) or false
     if id == 183 and not diag.target_preparing then
@@ -916,13 +900,12 @@ local function Run(szName)
         diag.decision="CL_LASTCAST_OR_DOT_BLOCKED";return false
     end
     if id == 182 then
+        if not bTuDuReady then diag.decision="NT_REQUIRES_TU_DU";return false end
         if HasLoanTuuBuff() then
             if not CanDetonateLT() then diag.decision="LT_NT_REQUIRES_FIVE_SECONDS";return false end
         elseif cycle.nt or cycle.pendingDOT or not targetBuffsKnown
             or not HasTargetBuff(666) or not HasTargetBuff(714) or not HasTargetLanThoi() then
             diag.decision="NT_REQUIRES_THREE_DOTS";return false
-        elseif isOpener and not hasOpenerDMC then
-            diag.decision="OPENER_NT_REQUIRES_DMC";return false
         end
     end
     -- Bich Lac may use the pendant only when the normal combo chooses NT.
@@ -970,10 +953,10 @@ local function Run(szName)
         end
         cycle.stopAttempt = {frame=nCurFrame, reason=reason}
         local stopTag="[xMacro DMC]"
-        if XMCore_Sys then XMCore_Sys(stopTag.." STOP reason="..reason.." current="..tostring(dwPrepSkillID).." next="..tostring(id)) end
+        if CombatTrace then CombatTrace(stopTag.." STOP reason="..reason.." current="..tostring(dwPrepSkillID).." next="..tostring(id)) end
         local stopped, result = pcall(function() return me.StopCurrentAction() end)
         if not stopped or result == false then
-            if XMCore_Sys then XMCore_Sys(stopTag.." STOP_REJECTED; wait for current cast") end
+            if CombatTrace then CombatTrace(stopTag.." STOP_REJECTED; wait for current cast") end
             return false
         end
         -- Some clients acknowledge StopCurrentAction asynchronously. Never send
@@ -999,7 +982,7 @@ local function Run(szName)
         if not phe then cycle.pheTries = cycle.pheTries + 1 end
         cycle.pheLast = nCurFrame
         cycle.phePending = {frame=nCurFrame,stacks=nPheStacks,ending=phe and phe.nEndFrame,hadBuff=phe ~= nil}
-        if XMCore_Sys then XMCore_Sys("[xMacro PHE] "..(bPheUrgent and "REFRESH" or "BUILD")
+        if CombatTrace then CombatTrace("[xMacro PHE] "..(bPheUrgent and "REFRESH" or "BUILD")
             .." stacks="..tostring(nPheStacks or 0).." time="..tostring(nPheTime)) end
     end
     if id == 180 or id == 189 or id == 190 then
@@ -1022,7 +1005,7 @@ local function Run(szName)
     if id == 184 and dispelCandidate then
         local previous = cycle.dispels[dispelCandidate.key]
         cycle.dispels[dispelCandidate.key] = {frame=nCurFrame,tries=(previous and previous.tries or 0)+1}
-        if XMCore_Sys then XMCore_Sys("[xMacro DISPEL] REQUEST skill=184 buff="..tostring(dispelCandidate.buff)) end
+        if CombatTrace then CombatTrace("[xMacro DISPEL] REQUEST skill=184 buff="..tostring(dispelCandidate.buff)) end
     end
     if pendant and XMCore_UseEquipSlot then
         pcall(XMCore_UseEquipSlot, EQUIPMENT_INVENTORY.PENDANT, false)
@@ -1041,10 +1024,8 @@ local function Run(szName)
     if not okSend or result == false then
         if id == 182 then cycle.nt = nil end
         if id == 180 then cycle.phePending = nil end
-        if id == 179 then cycle.openerDMC = nil end
         return false
     end
-    if id ~= 189 and XMCore_Sys then XMCore_Sys("[xMacro] -> " .. tostring(name)) end
     return true
 end
 

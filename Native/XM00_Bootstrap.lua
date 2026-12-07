@@ -21,8 +21,7 @@ xMacro.Runtime = {version = "0.9.7", ready = false, nativeLayout = "ordered-v2",
     ["Schools/ThieuLam/TayTuyKinh.lua"] = false,
     ["Schools/ThuanDuong/TuHaCong.lua"] = false,
     ["Schools/ThuanDuong/ThaiHuKiemY.lua"] = false,
-    ["Macro.lua"] = false,
-    ["Features/KeySpam.lua"] = false
+    ["Macro.lua"] = false
 }}
 local function UnavailableMacro() return false end
 macro = UnavailableMacro

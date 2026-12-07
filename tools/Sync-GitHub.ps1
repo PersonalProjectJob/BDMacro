@@ -14,7 +14,7 @@ param(
     [switch]$Once
 )
 
-$ErrorActionPreference = 'SilentlyContinue'
+$ErrorActionPreference = 'Stop'
 
 # Ép buộc TLS 1.2 cho kết nối an toàn tới GitHub API trên mọi phiên bản Windows
 [System.Net.ServicePointManager]::SecurityProtocol = [System.Net.SecurityProtocolType]::Tls12 -bor [System.Net.SecurityProtocolType]::Tls11 -bor [System.Net.SecurityProtocolType]::Tls
@@ -36,7 +36,7 @@ $RequestFile = Join-Path $AddonDir "github_sync_request.jx3dat"
 function Write-SyncStatus([string]$status, [string]$sha, [string]$msg, [bool]$newUpdate) {
     $nowStr = (Get-Date).ToString("yyyy-MM-dd HH:mm:ss")
     $shortSha = if ($sha -and $sha.Length -ge 7) { $sha.Substring(0, 7) } else { $sha }
-    $escapedMsg = if ($msg) { $msg.Replace('\', '\\').Replace('"', '\"').Replace("`r", "").Replace("`n", " ") } else { "" }
+    $escapedMsg = ([string]$msg).Replace('\', '\\').Replace('"', '\"').Replace("`r", "").Replace("`n", " ")
     $content = @"
 return {
   ["status"] = "$status",
@@ -52,96 +52,105 @@ return {
     [IO.File]::WriteAllBytes($StatusFile, $bom + $bytes)
 }
 
+$pathHash = [BitConverter]::ToString(
+    ([Security.Cryptography.SHA256]::Create()).ComputeHash([Text.Encoding]::UTF8.GetBytes($AddonDir.ToUpperInvariant()))
+).Replace("-", "")
+$syncMutex = New-Object System.Threading.Mutex($false, "Local\xMacroSync-$pathHash")
+
 function Check-And-Update() {
-    $currentSha = ""
-    if (Test-Path -LiteralPath $CommitFile) {
-        $currentSha = (Get-Content -LiteralPath $CommitFile -Raw).Trim()
-    }
-
-    $apiUrl = "https://api.github.com/repos/$Repo/commits/$Branch"
-    $headers = @{
-        "User-Agent" = "xMacro-BDMacro-SyncBridge"
-        "Accept" = "application/vnd.github.v3+json"
-    }
-
+    $lockAcquired = $false
     try {
-        $resp = Invoke-RestMethod -Uri $apiUrl -Headers $headers -TimeoutSec 15 -ErrorAction Stop
+        try {
+            $lockAcquired = $syncMutex.WaitOne([TimeSpan]::FromSeconds(60))
+        } catch [Threading.AbandonedMutexException] {
+            $lockAcquired = $true
+        }
+        if (-not $lockAcquired) { throw "Another xMacro update is still running." }
+
+        $currentSha = if (Test-Path -LiteralPath $CommitFile) {
+            (Get-Content -LiteralPath $CommitFile -Raw).Trim()
+        }
+        $headers = @{
+            "User-Agent" = "xMacro-BDMacro-SyncBridge"
+            "Accept" = "application/vnd.github.v3+json"
+        }
+        $resp = Invoke-RestMethod -Uri "https://api.github.com/repos/$Repo/commits/$Branch" -Headers $headers -TimeoutSec 15
         $latestSha = $resp.sha
+        if ($latestSha -notmatch '^[0-9a-f]{40}$') { throw "GitHub returned an invalid commit SHA." }
         $commitMsg = ($resp.commit.message -split "`n")[0]
-
-        if (-not $latestSha) { return }
-
-        if ($currentSha -ne $latestSha) {
-            # Tải gói cập nhật ZIP chuẩn phát hành từ GitHub
-            $zipUrl = "https://raw.githubusercontent.com/$Repo/$Branch/releases/xMacro-v80-HCNC-0.9.7-addon.zip"
-            $tempZip = Join-Path $env:TEMP ("xmacro_update_" + [guid]::NewGuid().ToString("N") + ".zip")
-            $tempExtract = Join-Path $env:TEMP ("xmacro_extract_" + [guid]::NewGuid().ToString("N"))
-
-            try {
-                Invoke-WebRequest -Uri $zipUrl -Headers $headers -OutFile $tempZip -TimeoutSec 40 -ErrorAction Stop
-                
-                # Giải nén tạm thời
-                New-Item -ItemType Directory -Path $tempExtract -Force | Out-Null
-                Expand-Archive -LiteralPath $tempZip -DestinationPath $tempExtract -Force
-
-                $extractedAddon = Join-Path $tempExtract "interface\xMacro"
-                if (-not (Test-Path -LiteralPath $extractedAddon)) {
-                    $extractedAddon = Join-Path $tempExtract "xMacro-v80-HCNC-0.9.7-addon\interface\xMacro"
-                }
-                if (Test-Path -LiteralPath $extractedAddon) {
-                    # Cập nhật các Native modules (XM00..XM15)
-                    $extractedNative = Join-Path $extractedAddon "Native"
-                    $targetNative = Join-Path $AddonDir "Native"
-                    if (Test-Path -LiteralPath $extractedNative) {
-                        if (-not (Test-Path -LiteralPath $targetNative)) { New-Item -ItemType Directory -Path $targetNative -Force | Out-Null }
-                        Copy-Item -Path (Join-Path $extractedNative "*") -Destination (Join-Path $targetNative "\") -Force
-                    }
-
-                    # Cập nhật Runtime.lua & info.ini
-                    $extractedRuntime = Join-Path $extractedAddon "Runtime.lua"
-                    if (Test-Path -LiteralPath $extractedRuntime) {
-                        Copy-Item -Path $extractedRuntime -Destination (Join-Path $AddonDir "Runtime.lua") -Force
-                    }
-                    $extractedIni = Join-Path $extractedAddon "info.ini"
-                    if (Test-Path -LiteralPath $extractedIni) {
-                        Copy-Item -Path $extractedIni -Destination (Join-Path $AddonDir "info.ini") -Force
-                    }
-
-                    # Cập nhật Tools (kể cả Sync-GitHub.ps1) & start_xmacro.bat
-                    $extractedTools = Join-Path $extractedAddon "Tools"
-                    $targetTools = Join-Path $AddonDir "Tools"
-                    if (Test-Path -LiteralPath $extractedTools) {
-                        if (-not (Test-Path -LiteralPath $targetTools)) { New-Item -ItemType Directory -Path $targetTools -Force | Out-Null }
-                        Copy-Item -Path (Join-Path $extractedTools "*") -Destination (Join-Path $targetTools "\") -Force
-                    }
-                    $extractedBat = Join-Path $extractedAddon "start_xmacro.bat"
-                    if (Test-Path -LiteralPath $extractedBat) {
-                        Copy-Item -Path $extractedBat -Destination (Join-Path $AddonDir "start_xmacro.bat") -Force
-                    }
-
-                    # Lưu SHA mới
-                    Set-Content -LiteralPath $CommitFile -Value $latestSha -NoNewline
-
-                    # Báo trạng thái thành công cho addon trong game
-                    Write-SyncStatus -status "UPDATED" -sha $latestSha -msg $commitMsg -newUpdate $true
-                    Write-Output ("[xMacro Sync] Updated to commit: " + $latestSha.Substring(0, 7) + " - " + $commitMsg)
-                }
-            } finally {
-                if (Test-Path -LiteralPath $tempZip) { Remove-Item -LiteralPath $tempZip -Force }
-                if (Test-Path -LiteralPath $tempExtract) { Remove-Item -LiteralPath $tempExtract -Recurse -Force }
-            }
-        } else {
-            # Đã khớp bản mới nhất
+        if ($currentSha -eq $latestSha) {
             if (-not (Test-Path -LiteralPath $StatusFile)) {
                 Write-SyncStatus -status "UP_TO_DATE" -sha $latestSha -msg $commitMsg -newUpdate $false
             }
+            return
+        }
+
+        $zipUrl = "https://raw.githubusercontent.com/$Repo/$latestSha/releases/xMacro-v80-HCNC-0.9.7-addon.zip"
+        $tempRoot = Join-Path $env:TEMP ("xmacro_update_" + [guid]::NewGuid().ToString("N"))
+        $tempZip = Join-Path $tempRoot "release.zip"
+        $tempExtract = Join-Path $tempRoot "release"
+        try {
+            New-Item -ItemType Directory -Path $tempRoot | Out-Null
+            Invoke-WebRequest -Uri $zipUrl -Headers $headers -OutFile $tempZip -TimeoutSec 40 -UseBasicParsing
+            Expand-Archive -LiteralPath $tempZip -DestinationPath $tempExtract
+
+            $extractedAddon = Join-Path $tempExtract "interface\xMacro"
+            if (-not (Test-Path -LiteralPath $extractedAddon)) {
+                $extractedAddon = Join-Path $tempExtract "xMacro-v80-HCNC-0.9.7-addon\interface\xMacro"
+            }
+            $files = @("Runtime.lua", "manifest.json", "Tools\Sync-GitHub.ps1", "Tools\verify_macro.py", "start_xmacro.bat", "info.ini")
+            $folders = @("Native", "Schools", "api")
+            foreach ($name in ($files + $folders)) {
+                if (-not (Test-Path -LiteralPath (Join-Path $extractedAddon $name))) {
+                    throw "The release package is missing $name."
+                }
+            }
+
+            $manifest = Get-Content -LiteralPath (Join-Path $extractedAddon "manifest.json") -Raw | ConvertFrom-Json
+            if ($manifest.loadOrder[-1] -ne "Native/XM14_Dispatch.lua") {
+                throw "The release package does not use the current xMacro layout."
+            }
+            foreach ($slot in $manifest.loadOrder) {
+                if ($slot -notmatch '^Native/XM[0-9]{2}_[a-zA-Z]+\.lua$') {
+                    throw "Invalid native module path in the release package."
+                }
+                $hash = Get-FileHash -LiteralPath (Join-Path $extractedAddon $slot) -Algorithm SHA256
+                if ($hash.Hash -ne $manifest.files.$slot.sha256) {
+                    throw "The release package contains a mismatched $slot."
+                }
+            }
+
+            foreach ($folder in ($folders + "Tools")) {
+                New-Item -ItemType Directory -Path (Join-Path $AddonDir $folder) -Force | Out-Null
+            }
+            foreach ($folder in $folders) {
+                Copy-Item -Path (Join-Path $extractedAddon "$folder\*") -Destination (Join-Path $AddonDir $folder) -Recurse -Force
+            }
+            foreach ($file in $files) {
+                Copy-Item -LiteralPath (Join-Path $extractedAddon $file) -Destination (Join-Path $AddonDir $file) -Force
+            }
+            foreach ($retiredFile in @("Native\XM15_KeySpam.lua", "Tools\KeySpam\engine.py", "KeySpam.exe")) {
+                $retiredPath = Join-Path $AddonDir $retiredFile
+                if (Test-Path -LiteralPath $retiredPath) {
+                    Remove-Item -LiteralPath $retiredPath -Force -ErrorAction Continue
+                }
+            }
+
+            Set-Content -LiteralPath $CommitFile -Value $latestSha -NoNewline -Encoding UTF8
+            Write-SyncStatus -status "UPDATED" -sha $latestSha -msg $commitMsg -newUpdate $true
+            Write-Output ("[xMacro Sync] Updated to commit: " + $latestSha.Substring(0, 7) + " - " + $commitMsg)
+        } finally {
+            if (Test-Path -LiteralPath $tempRoot) {
+                Remove-Item -LiteralPath $tempRoot -Recurse -Force -ErrorAction SilentlyContinue
+            }
         }
     } catch {
-        # Bỏ qua lỗi mạng im lặng để không gián đoạn game
+        Write-Warning ("[xMacro Sync] " + $_.Exception.Message)
+    } finally {
+        if ($lockAcquired) { $syncMutex.ReleaseMutex() }
     }
 }
 
-# Đồng bộ lần đầu khi khởi động bridge
 Check-And-Update
 
 if ($Once) { exit 0 }
@@ -153,7 +162,7 @@ while ($true) {
     $elapsed += 3
 
     if (Test-Path -LiteralPath $RequestFile) {
-        Remove-Item -LiteralPath $RequestFile -Force
+        Remove-Item -LiteralPath $RequestFile -Force -ErrorAction SilentlyContinue
         Check-And-Update
         $elapsed = 0
     }

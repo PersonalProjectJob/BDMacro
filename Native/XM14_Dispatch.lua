@@ -425,7 +425,7 @@ local function OnXMacroCommand(szText)
         if upper == "SYNC" or upper == "UPDATE" or upper == "API" or upper == "CLOUD" then
             -- 1. Goi truc tiep Cloud API in-game (DKMacro style)
             xMacro.FetchCloudRotations(false)
-            -- 2. Dong thoi gui tin hieu cho background bridge neu dang mo start_xmacro.bat
+            -- 2. Gui tin hieu neu GitHub Sync dang chay o che do Watch
             local reqFile = "interface\\xMacro\\github_sync_request.jx3dat"
             if SaveLUAData then
                 pcall(SaveLUAData, reqFile, {action = "SYNC", time = (GetLogicFrameCount and GetLogicFrameCount()) or 0})
@@ -496,28 +496,7 @@ if RegisterEvent then
     end)
 end
 
--- Optional menu integration. The existing HUD also opens on its own.
-local registeredPanels = {}
-local function OpenKeySpamPanel()
-    if not (xMacro.Runtime and xMacro.Runtime.ready) then return end
-    local hold = xMacro.HoldKey
-    if hold and hold.EnsureHUD then hold.EnsureHUD() end
-end
-
-local function RegisterAddonPanels()
-    local function Register(api)
-        if not api or registeredPanels[api] or type(api.RegisterPanel) ~= "function" then return end
-        if pcall(api.RegisterPanel, "xMacro", 354, nil, {OnPanelActive = OpenKeySpamPanel}) then
-            registeredPanels[api] = true
-        end
-    end
-    Register(AIO)
-    Register(HM)
-    RegisterSlashCommands()
-end
-
-RegisterAddonPanels()
-if RegisterEvent then pcall(RegisterEvent, "LOADING_END", RegisterAddonPanels) end
+if RegisterEvent then pcall(RegisterEvent, "LOADING_END", RegisterSlashCommands) end
 end
 local ok, result = pcall(InitializeModule)
 runtimeStatus.modules["Macro.lua"] = ok
@@ -527,3 +506,15 @@ if not ok then
 end
 end
 -- END Macro.lua
+
+for _, loaded in pairs(runtimeStatus.modules) do
+    if not loaded then
+        runtimeStatus.ready = false
+        macro = function() return false end
+        xMacro.Run = macro
+        ReportStartup("NOT_READY; combo disabled; see LOAD_ERROR above")
+        return
+    end
+end
+runtimeStatus.ready = true
+ReportStartup("MODULES_READY; use /script xMacro.Run()")

@@ -2,6 +2,7 @@
 
 import argparse
 import codecs
+import hashlib
 import json
 from pathlib import Path
 import re
@@ -13,14 +14,14 @@ ADDON = Path(__file__).resolve().parents[1]
 EXPORT = ADDON.parents[1] / "BDMacro-export"
 if not EXPORT.is_dir():
     EXPORT = ADDON.parents[1] / "scratch" / "BDMacro"
-if not EXPORT.is_dir():
+if (ADDON / "tools" / "build_native.py").is_file():
     EXPORT = ADDON
 
 
 def verify(fix, addon):
     from lupa.lua51 import LuaRuntime
 
-    for root in (addon, EXPORT / "Schools", EXPORT / "Core", EXPORT / "Features"):
+    for root in (addon, EXPORT / "Schools", EXPORT / "Core"):
         if not root.exists():
             continue
         for path in (*root.rglob("*.lua"), *root.rglob("*.txt")):
@@ -33,12 +34,19 @@ def verify(fix, addon):
                     raise ValueError(f"{path}: missing UTF-8 BOM")
                 path.write_bytes(codecs.BOM_UTF8 + data)
 
-    manifest = json.loads((EXPORT / "manifest.json").read_bytes())
+    manifest_path = addon / "manifest.json"
+    if not manifest_path.is_file():
+        manifest_path = EXPORT / "manifest.json"
+    manifest = json.loads(manifest_path.read_bytes())
     ini = (addon / "info.ini").read_text(encoding="utf-8-sig")
     slots = re.findall(r"(?im)^lua_(\d+)=Interface\\xMacro\\Native\\(XM\d{2}_\w+\.lua)$", ini)
     expected = [(str(i), Path(name).name) for i, name in enumerate(manifest["loadOrder"])]
     if slots != expected:
         raise ValueError("info.ini: Native slots do not match the manifest")
+    for path in manifest["loadOrder"]:
+        actual = hashlib.sha256((addon / path).read_bytes()).hexdigest()
+        if actual != manifest["files"][path]["sha256"]:
+            raise ValueError(f"{path}: file does not match the manifest SHA-256")
 
     mock = '''
         OutputMessage = function() end
@@ -84,7 +92,9 @@ def verify(fix, addon):
             if selection is None or (selection.school, selection.profile) != (school, name):
                 raise ValueError(f"{kungfu_id}: expected {profile}")
 
-    subprocess.run([sys.executable, str(EXPORT / "tools/build_native.py"), "--check", "--addon", str(addon)], check=True)
+    builder = EXPORT / "tools/build_native.py"
+    if builder.is_file():
+        subprocess.run([sys.executable, str(builder), "--check", "--addon", str(addon)], check=True)
 
 
 if __name__ == "__main__":

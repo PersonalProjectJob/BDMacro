@@ -17,7 +17,7 @@ CORE = (
     ("Functions", ("Core/functions.lua",)),
     ("Core", ("Core/Macro.lua",)),
 )
-FINAL = (("Dispatch", ("Macro.lua",)), ("KeySpam", ("Features/KeySpam.lua",)))
+FINAL = (("Dispatch", ("Macro.lua",)),)
 REPORT = r'''local function ReportStartup(message)
     if OutputMessage then pcall(OutputMessage, "MSG_SYS", "[xMacro 0.9.7] " .. message .. "\n") end
 end
@@ -123,9 +123,6 @@ def finalize():
 end
 runtimeStatus.ready = true
 ReportStartup("MODULES_READY; use /script xMacro.Run()")
-if xMacro.HoldKey and xMacro.HoldKey.uiError then
-    ReportStartup("UI_ERROR: " .. xMacro.HoldKey.uiError)
-end
 '''
 
 

@@ -22,8 +22,7 @@ xMacro.Runtime = {version = "0.9.7", ready = false, nativeLayout = "ordered-v2",
     ["Schools/ThieuLam/TayTuyKinh.lua"] = false,
     ["Schools/ThuanDuong/TuHaCong.lua"] = false,
     ["Schools/ThuanDuong/ThaiHuKiemY.lua"] = false,
-    ["Macro.lua"] = false,
-    ["Features/KeySpam.lua"] = false
+    ["Macro.lua"] = false
 }}
 local function UnavailableMacro() return false end
 macro = UnavailableMacro
@@ -305,7 +304,7 @@ function xMacro.Schools.BuildCombatHelpers(deps)
         return math.max(0, (b.nEndFrame - nCurFrame) / 16.0)
     end
 
-    local function SendSkill(me, dwSkillID, szLabel, bUsePendant)
+    local function SendSkill(me, dwSkillID, _, bUsePendant)
         local nCurFrame = (GetLogicFrameCount and GetLogicFrameCount()) or 0
         if tSkillCastFrame then
             tSkillCastFrame[dwSkillID] = nCurFrame
@@ -364,9 +363,6 @@ function xMacro.Schools.BuildCombatHelpers(deps)
                     end
                 end
             end
-        end
-        if XMCore_Sys and szLabel then
-            XMCore_Sys("[xMacro] -> " .. tostring(szLabel))
         end
         return true
     end
@@ -781,10 +777,6 @@ local function IsChannelingNgungThan(me)
 	if not me then return false end
 	local okOT, nOT = pcall(function() return me.GetOTActionState() end)
 	if not okOT or tonumber(nOT or 0) ~= 2 then
-		if me.GetSkillPrepareState then
-			local ok, preparing, id = pcall(function() return me.GetSkillPrepareState() end)
-			if ok and preparing and tonumber(id) == 300 then return true end
-		end
 		dwCurrentChannelSkillID = 0
 		return false
 	end
@@ -1111,6 +1103,7 @@ local function GetPlayerSkillInfo(szName)
 		["Phá Thương Khung"]=359, ["Pha Thuong Khung"]=359, ["pha thuong khung"]=359, ["破苍穹"]=359,
 		["Hóa Tam Thanh"]=357, ["Hoa Tam Thanh"]=357, ["hoa tam thanh"]=357, ["化三清"]=357,
 		["Xung Âm Dương"]=360, ["Xung Am Duong"]=360, ["xung am duong"]=360, ["冲阴阳"]=360,
+		["Bão Nguyên Thủ Khuyết"]=302, ["Bao Nguyen Thu Khuyet"]=302, ["Bão Nguyên Quy Nhất"]=302, ["Bao Nguyen Quy Nhat"]=302, ["Bão Nguyên"]=302, ["Bao Nguyen"]=302, ["抱元守缺"]=302,
 		["Lưỡng Nghi Hóa Hình"]=301, ["Luong Nghi Hoa Hinh"]=301, ["luong nghi hoa hinh"]=301, ["两仪化形"]=301,
 		["Tứ Tượng Luân Hồi"]=367, ["Tu Tuong Luan Hoi"]=367, ["tu tuong luan hoi"]=367, ["四象轮回"]=367,
 		["Thái Cực Vô Cực"]=306, ["Thai Cuc Vo Cuc"]=306, ["thai cuc vo cuc"]=306, ["太极无极"]=306,
@@ -2612,6 +2605,7 @@ local tOptions = {
 		return szLastOTA ~= szVal
 	end,
 }
+local tReportedInvalidOptions = {}
 setmetatable(tOptions, {__index = function(t, k)
 	local function callback(...)
 		if k == "true" then
@@ -2627,7 +2621,10 @@ setmetatable(tOptions, {__index = function(t, k)
 				end
 				return t[k](...)
 			else
-				print("Tham số [" .. k .. "] sai!")
+				if not tReportedInvalidOptions[k] then
+					tReportedInvalidOptions[k] = true
+					print("Tham số [" .. k .. "] sai!")
+				end
 				return false
 			end
 		end
@@ -2635,14 +2632,6 @@ setmetatable(tOptions, {__index = function(t, k)
 	return callback
 end})
 
-
-local thaiHuFieldSkills = {[357] = true, [358] = true, [362] = true}
-local function IsThaiHu(me)
-	if me.dwForceID ~= 5 then return false end
-	local mount = me.GetKungfuMount and me.GetKungfuMount()
-	local id = type(mount) == "number" and mount or (mount and (mount.dwSkillID or mount.dwMountKungfuID))
-	return tonumber(id) == 10014
-end
 
 local function UITestCast(dwSkillID, dwLevel, index)
 	local me = (MeCache and MeCache.Get and MeCache:Get()) or GetClientPlayer()
@@ -2659,20 +2648,7 @@ local function UITestCast(dwSkillID, dwLevel, index)
 	local nStand = (MOVE_STATE and MOVE_STATE.ON_STAND) or 0
 	local bStanding = (me.nMoveState or nStand) == nStand
 
-	local thaiHu = IsThaiHu(me)
-	if thaiHu then
-		if dwSkillID == 300 and bProtectChannelSkill then
-			if nOTState ~= 0 then return false end
-			if me.GetSkillPrepareState and me.GetSkillPrepareState() then return false end
-		end
-		-- AIO TestCast: refresh the candidate's action box before reading readiness.
-		local box = tSkillBox[index]
-		if not box then return false end
-		box:SetObject(UI_OBJECT_SKILL, dwSkillID, dwLevel or 1)
-		UpdataSkillCDProgress(me, box)
-		return box:IsObjectEnable() and not box:IsObjectCoolDown()
-	end
-
+	-- Ngung Than Tu Khi (300): khong tin GCD nen co the cast ngay trong GCD khi qidian < 8 va dang dung yen
 	if dwSkillID == 300 then
 		if nOTState ~= 0 then
 			return false
@@ -2686,7 +2662,7 @@ local function UITestCast(dwSkillID, dwLevel, index)
 		if not bStanding then
 			return false
 		end
-		if not thaiHu and nNgungThanCooldownUntilFrame > 0 and nCurFrame < nNgungThanCooldownUntilFrame then
+		if nNgungThanCooldownUntilFrame > 0 and nCurFrame < nNgungThanCooldownUntilFrame then
 			return false
 		end
 		if tSkillCastFrame and tSkillCastFrame[300] then
@@ -2711,7 +2687,7 @@ local function UITestCast(dwSkillID, dwLevel, index)
 	if not bStanding then
 		if dwSkillID == 367 and not bVuTap then
 			return false
-		elseif dwSkillID == 359 or dwSkillID == 368 or (not thaiHu and thaiHuFieldSkills[dwSkillID]) then
+		elseif dwSkillID == 359 or dwSkillID == 357 or dwSkillID == 358 or dwSkillID == 362 or dwSkillID == 368 then
 			return false
 		end
 	end
@@ -2734,13 +2710,13 @@ local function UITestCast(dwSkillID, dwLevel, index)
 
 	-- 1. Kiem tra trang thai thi trien:
 	if not IsOTStuck(me) then
-		if nOTState == 1 and not IsChannelingNgungThan(me) then
+		if nOTState == 1 then
 			return false
 		elseif nOTState == 2 then
 			-- Dang dan dao (channel):
 			-- Neu dang dan dao Ngung Than Tu Khi (300) hoac khong bat bao ve channel:
 			-- Cho phep kiem tra CD/GCD thuc te cua skill (nhu Luong Nghi Hoa Hinh 301, Tu Tuong Luan Hoi 367) o buoc 3 & 4
-			local bIsNgungThan = IsChannelingNgungThan(me)
+			local bIsNgungThan = IsChannelingNgungThan(me) or (dwCurrentChannelSkillID == 300) or (me.dwForceID == 5 and dwCurrentChannelSkillID ~= 368)
 			if not bIsNgungThan and bProtectChannelSkill then
 				return false
 			end
@@ -2753,7 +2729,7 @@ local function UITestCast(dwSkillID, dwLevel, index)
 			end
 		end
 	end
-	if not thaiHu and not tOffGCDSkill[dwSkillID] and GetTime and nGlobalCastLockUntil > 0 and GetTime() < nGlobalCastLockUntil then
+	if not tOffGCDSkill[dwSkillID] and GetTime and nGlobalCastLockUntil > 0 and GetTime() < nGlobalCastLockUntil then
 		return false
 	end
 
@@ -2821,7 +2797,7 @@ local function UITestCast(dwSkillID, dwLevel, index)
 		if okU and bCan == false then
 			-- Neu dang van khi Ngung Than Tu Khi (300), client C++ co the tra ve false vi dang OTState channeling.
 			-- Cho phep vuot qua kiem tra nay de OnCastPlayerSkill ngat Ngung Than thi trien skill moi (nhu Luong Nghi Hoa Hinh).
-			local bIsChanNT = (dwSkillID ~= 300 and IsChannelingNgungThan(me))
+			local bIsChanNT = (nOTState == 2 and IsChannelingNgungThan(me) and dwSkillID ~= 300)
 			if not bIsChanNT then
 				return false
 			end
@@ -2929,11 +2905,9 @@ local function GetCurrentTargetObject()
 end
 _G.GetCurrentTargetObject = GetCurrentTargetObject
 
-tOptions["tcast"] = tOptions["tprepare"]
-
 local function ProcessCondition(szText)
 	if not szText then return end
-	szText = string.gsub(szText, "%s*&%s*", ",")
+	szText = string.gsub(szText, "%&", ",")
 	local function fnBracket(szText)
 		while string.find(szText, "%b()") do
 			szText = string.sub(szText:match("%b()"), 2, -2)
@@ -3005,6 +2979,7 @@ local _tXMacroOrig = {}
 local _tXMacroWrapped = {}
 
 -- Khi truong Thuan Duong tha vao muc tieu (Target): Sinh Thai Cuc & Toai Tinh Than
+-- Rieng Thai Hu Kiem Y (10014): Hoa Tam Thanh (357) cung tha vao muc tieu de kich no 3 khi truong.
 local tTargetQiFields = {
 	[358] = true,  -- Sinh Thai Cuc (生太极)
 	[362] = true,  -- Toai Tinh Than (碎星辰)
@@ -3014,11 +2989,28 @@ local tTargetQiFields = {
 	[4980] = true, -- Toai Tinh Than aura template ID
 }
 
-local function IsTargetQiField(qid)
-	return tTargetQiFields[qid] == true
+local tHoaTamThanhQiField = {
+	[357] = true,  -- Hoa Tam Thanh skill
+	[373] = true,  -- Hoa Tam Thanh buff
+	[3080] = true, -- Hoa Tam Thanh aura template
+}
+
+local function GetQiFieldKungfuID(me)
+	me = me or (GetClientPlayer and GetClientPlayer())
+	local mount = me and me.GetKungfuMount and me.GetKungfuMount()
+	if type(mount) == "table" or type(mount) == "userdata" then
+		local skillID = tonumber(mount.dwSkillID)
+		if skillID == 10014 or skillID == 10015 then return skillID end
+		return tonumber(mount.dwMountKungfuID) or skillID
+	end
+	return tonumber(mount)
 end
 
--- Danh sach toan bo cac Khi Truong Thuan Duong (tu dong tha duoi chan, tru Sinh Thai Cuc & Toai Tinh Than)
+local function IsTargetQiField(qid, kungfuID)
+	if kungfuID == 10015 then return false end
+	return tTargetQiFields[qid] or (kungfuID == 10014 and tHoaTamThanhQiField[qid])
+end
+
 local tThuanDuongQiFields = {
 	[357] = true,  -- Hoa Tam Thanh (Skill 357)
 	[358] = true,  -- Sinh Thai Cuc (Skill 358 - tha Target)
@@ -3045,6 +3037,15 @@ local tThuanDuongQiFields = {
 	[4982] = true, -- Tran Son Ha aura template
 }
 
+local nGroundSkillAtFeet
+local function GetGroundPlacementMode(skillID)
+	local id = tonumber(skillID)
+	if id and (id == nGroundSkillAtFeet or (tThuanDuongQiFields[id] and GetQiFieldKungfuID() == 10015)) then
+		return "self"
+	end
+	return (xMacro and xMacro.GroundTargetMode) or "target"
+end
+
 local tCombatGroundSkills = {
 	[2212] = true, [2492] = true, [2496] = true, [5764] = true, -- Bach Tuc (Doc Kinh)
 	[2232] = true, [2233] = true, [2235] = true,                 -- Diep Triet, Dinh Co, Tuy Vu (Ngu Doc)
@@ -3058,14 +3059,17 @@ local function GetSmartTargetXYZ(skillID)
 	if not me then return nil, nil, nil end
 
 	local nSkillID = tonumber(skillID) or _lastGroundSkillID
+	if nSkillID and nSkillID == nGroundSkillAtFeet then
+		return me.nX, me.nY, me.nZ
+	end
 
 	-- Neu la Khi Truong Thuan Duong:
-	-- Cac khi truong tu tha duoi chan, tru Sinh Thai Cuc, Toai Tinh Than tha vao muc tieu
+	-- Tử Hà Công đặt mọi khí trường dưới chân. Các tâm pháp khác theo quy tắc từng kỹ năng.
 	if nSkillID and tThuanDuongQiFields and tThuanDuongQiFields[nSkillID] then
-		if not IsTargetQiField(nSkillID) then
+		if not IsTargetQiField(nSkillID, GetQiFieldKungfuID(me)) then
 			-- Cac khi truong con lai (Pha Thuong Khung, Lang Thai Hu, Thon Nhat Nguyet, Tran Son Ha...):
 			-- Tu dong tha duoi chan nhan vat (Self)!
-			if me.nX and me.nY and me.nZ then
+			if GetQiFieldKungfuID(me) == 10015 or (me.nX and me.nY and me.nZ) then
 				return me.nX, me.nY, me.nZ
 			end
 		end
@@ -3133,6 +3137,7 @@ _G.GetMouseTargetXYZ = GetMouseTargetXYZ
 
 local function SyncAIOTLHelperBachTuc()
 	local mode = (xMacro and xMacro.GroundTargetMode) or "target"
+	local kungfuID = GetQiFieldKungfuID()
 	if AIO_TLHelper then
 		local tlMode = 3
 		if mode == "mouse" then
@@ -3146,7 +3151,9 @@ local function SyncAIOTLHelperBachTuc()
 			AIO_TLHelper.tTrapList[2496] = tlMode
 			AIO_TLHelper.tTrapList[5764] = tlMode
 			for qid, _ in pairs(tThuanDuongQiFields or {}) do
-				if IsTargetQiField(qid) then
+				if kungfuID == 10015 then
+					AIO_TLHelper.tTrapList[qid] = 1
+				elseif IsTargetQiField(qid, kungfuID) then
 					AIO_TLHelper.tTrapList[qid] = (mode == "mouse") and 2 or (mode == "manual" and 0 or 3)
 				else
 					AIO_TLHelper.tTrapList[qid] = (mode == "manual") and 0 or 1
@@ -3165,8 +3172,8 @@ local function SyncAIOTLHelperBachTuc()
 	end
 	if HM_Force and type(HM_Force.tSelfQC) == "table" then
 		for qid, _ in pairs(tThuanDuongQiFields or {}) do
-			if IsTargetQiField(qid) then
-				HM_Force.tSelfQC[qid] = false -- Sinh Thai Cuc, Toai Tinh Than tha vao Target
+			if IsTargetQiField(qid, kungfuID) then
+				HM_Force.tSelfQC[qid] = false -- Sinh Thai Cuc, Toai Tinh Than (va Hoa Tam Thanh khi Thai Hu) tha vao Target
 			else
 				HM_Force.tSelfQC[qid] = true  -- Cac khi truong con lai (Pha Thuong Khung, Lang Thai Hu...) tha duoi chan
 			end
@@ -3180,7 +3187,7 @@ local function PrepareGroundSkillOnTarget(dwSkillID)
 	if not nID or (not tCombatGroundSkills[nID] and not tGroundTargetSkill[nID] and nID ~= 2212) then
 		return
 	end
-	local mode = (xMacro and xMacro.GroundTargetMode) or "target"
+	local mode = GetGroundPlacementMode(nID)
 	SyncAIOTLHelperBachTuc()
 	if mode == "manual" then
 		_lastGroundSkillID = nil
@@ -3192,7 +3199,7 @@ local function PrepareGroundSkillOnTarget(dwSkillID)
 	_lastGroundSkillTime = now
 	if AIO_TLHelper and type(AIO_TLHelper.ForcePlace) == "function" then
 		local tlMode = (mode == "mouse") and 2 or 3
-		if tThuanDuongQiFields and tThuanDuongQiFields[nID] and not IsTargetQiField(nID) then
+		if mode == "self" or (tThuanDuongQiFields[nID] and not IsTargetQiField(nID, GetQiFieldKungfuID())) then
 			tlMode = 1 -- Mode 1 trong AIO_TLHelper la duoi chan (Self)
 		end
 		pcall(AIO_TLHelper.ForcePlace, nID, tlMode)
@@ -3201,7 +3208,7 @@ end
 _G.PrepareGroundSkillOnTarget = PrepareGroundSkillOnTarget
 
 local function DoSmartSelectPoint(dwSkillID)
-	local mode = (xMacro and xMacro.GroundTargetMode) or "target"
+	local mode = GetGroundPlacementMode(dwSkillID)
 	if mode == "manual" then return false end
 	local x, y, z
 	if mode == "mouse" then
@@ -3258,10 +3265,14 @@ local function GetCurrentGroundSkillID(...)
 	return nil
 end
 
+function xMacro.IsTuHaQiFieldSelection(...)
+    return GetGroundPlacementMode(GetCurrentGroundSkillID(...)) == "self"
+end
+
 local function MakeSelectPointInterceptor(origFn)
 	return function(fnCallback, ...)
-		local mode = (xMacro and xMacro.GroundTargetMode) or "target"
 		local skillID = GetCurrentGroundSkillID(...)
+		local mode = GetGroundPlacementMode(skillID)
 		-- TUYET DOI KHONG can thiep vao vat pham lam nhiem vu hoac thao tac chon vung ngoai ky nang!
 		if not skillID or mode == "manual" then
 			_lastGroundSkillID = nil
@@ -3315,17 +3326,13 @@ end
 
 local function MakeDoSelectPointInterceptor(origFn)
 	return function(x, y, z, ...)
-		local mode = (xMacro and xMacro.GroundTargetMode) or "target"
-		if mode ~= "manual" then
-			local skillID = GetCurrentGroundSkillID()
-			if skillID and tThuanDuongQiFields and tThuanDuongQiFields[skillID] then
-				if not IsTargetQiField(skillID) then
-					-- Day la khi truong dat duoi chan (Pha Thuong Khung, Lang Thai Hu, Thon Nhat Nguyet, Tran Son Ha...)
-					local me = (MeCache and MeCache.Get and MeCache:Get()) or (GetClientPlayer and GetClientPlayer())
-					if me and me.nX and me.nY and me.nZ then
-						x, y, z = me.nX, me.nY, me.nZ
-					end
-				end
+		local skillID = GetCurrentGroundSkillID()
+		local mode = GetGroundPlacementMode(skillID)
+		if mode == "self" or (mode ~= "manual" and skillID and tThuanDuongQiFields[skillID]
+			and not IsTargetQiField(skillID, GetQiFieldKungfuID())) then
+			local me = (MeCache and MeCache.Get and MeCache:Get()) or (GetClientPlayer and GetClientPlayer())
+			if me and me.nX and me.nY and me.nZ then
+				x, y, z = me.nX, me.nY, me.nZ
 			end
 		end
 		if origFn then
@@ -3346,8 +3353,8 @@ local function MakeSkillUseInterceptor(origFn)
 	end
 end
 
-local function HookUserSelectPoint()
-	SyncAIOTLHelperBachTuc()
+local function HookUserSelectPoint(skipSync)
+	if not skipSync then SyncAIOTLHelperBachTuc() end
 	local tSlots = {
 		{ tbl = UserSelect, name = "SelectPoint", key = "UserSelect.SelectPoint", maker = MakeSelectPointInterceptor },
 		{ tbl = UserSelect, name = "SelectArea", key = "UserSelect.SelectArea", maker = MakeSelectPointInterceptor },
@@ -3372,32 +3379,62 @@ local function HookUserSelectPoint()
 		end
 	end
 end
-HookUserSelectPoint()
+HookUserSelectPoint(true)
 
-local function XMCore_Sys(msg)
-    if OutputMessage then
-        OutputMessage("MSG_SYS", tostring(msg) .. "\n")
-    else
-        print(msg)
-    end
+local function CastGroundSkillAtFeet(me, skillID, level)
+	local place = AIO_Macro and AIO_Macro.CastGroundSkill
+	if place and AIOSpamCastTuHaField then
+		local handled, accepted = AIOSpamCastTuHaField(skillID, level, place)
+		if handled then return accepted end
+	end
+
+	if not (me.GetTarget and OnAddOnUseSkill) then return false end
+	local targetType, targetID = me.GetTarget()
+	local noTarget = (TARGET and TARGET.NO_TARGET) or 0
+	local hadTarget = targetType and targetType ~= noTarget and targetID and targetID > 0
+	if hadTarget then
+		if not SetTarget or not pcall(SetTarget, noTarget, 0) then return false end
+		local currentType, currentID = me.GetTarget()
+		if currentType and currentType ~= noTarget and currentID ~= 0 then return false end
+	end
+
+	PrepareGroundSkillOnTarget(skillID)
+	local ok, result = pcall(OnAddOnUseSkill, skillID, level)
+	if ok and result ~= false and _lastGroundSkillID == skillID then
+		DoSmartSelectPoint(skillID)
+	end
+	_lastGroundSkillID, _lastGroundSkillTime = nil, 0
+	if hadTarget then
+		local currentType, currentID = me.GetTarget()
+		if not currentType or currentType == noTarget or currentID == 0 then
+			pcall(SetTarget, targetType, targetID)
+		end
+	end
+	return ok and result ~= false
 end
 
-local function OnCastPlayerSkill(me, dwSkillID, dwLevel)
+local function OnCastPlayerSkill(me, dwSkillID, dwLevel, atFeet)
 	local nCur = (GetLogicFrameCount and GetLogicFrameCount()) or 0
 	local okOT, nOT = pcall(function() return me.GetOTActionState() end)
 	local bIsChanneling = okOT and tonumber(nOT or 0) == 2
 	local bWasChanneling = false
 
-	-- A ready skill replaces Ngung Than directly, including during preparation.
-	if bIsChanneling and dwSkillID ~= 300 and not IsThaiHu(me) and not IsChannelingNgungThan(me) then
-		if bProtectChannelSkill then return false end
-		if not me.StopCurrentAction then return true end
-		local stopped, result = pcall(function() return me.StopCurrentAction() end)
-		if not stopped or result == false then return true end
-		dwCurrentChannelSkillID = 0
-		szLastOTA = nil
-		bWasChanneling = true
-		bIsChanneling = false
+	-- Dan dao: neu dang kep Ngung Than Tu Khi (300) hoac khong bat bao ve thi ngat dan dao de danh skill moi
+	local bIsNgungThan = IsChannelingNgungThan(me) or (dwCurrentChannelSkillID == 300) or (me.dwForceID == 5 and dwCurrentChannelSkillID ~= 368)
+	if bIsChanneling and dwSkillID ~= 300 then
+		if bIsNgungThan or not bProtectChannelSkill then
+			if me.StopCurrentAction then
+				pcall(function() me.StopCurrentAction() end)
+			end
+			dwCurrentChannelSkillID = 0
+			szLastOTA = nil
+			nNgungThanCooldownUntilFrame = nCur + 6
+			bWasChanneling = true
+			bIsChanneling = false
+		else
+			-- Dang dan dao chieu tan cong / ho tro (nhu Luc Hop Doc Ton 368, Tuy Vu 2235...) va co bao ve dan dao
+			return false
+		end
 	end
 
 	if not (bIsChanneling and bProtectChannelSkill and dwSkillID == 300) then
@@ -3407,29 +3444,32 @@ local function OnCastPlayerSkill(me, dwSkillID, dwLevel)
 		if dwSkillID ~= 300 and nCur + 6 > nNgungThanCooldownUntilFrame then
 			nNgungThanCooldownUntilFrame = nCur + 6
 		end
-		if OnAddOnUseSkill ~= _tXMacroWrapped["_G.OnAddOnUseSkill"] then
+		local bGround = tGroundTargetSkill[dwSkillID] or tCombatGroundSkills[dwSkillID]
+		local selfPlacement = bGround and (atFeet or GetGroundPlacementMode(dwSkillID) == "self")
+		if selfPlacement then
+			local previous = nGroundSkillAtFeet
+			nGroundSkillAtFeet = dwSkillID
+			local ok, accepted = pcall(CastGroundSkillAtFeet, me, dwSkillID, dwLevel)
+			nGroundSkillAtFeet = previous
+			if not ok or not accepted then return false end
+		else
 			PrepareGroundSkillOnTarget(dwSkillID)
+			OnAddOnUseSkill(dwSkillID, dwLevel)
 		end
-		OnAddOnUseSkill(dwSkillID, dwLevel)
 		if dwSkillID == 300 then
 			dwCurrentChannelSkillID = 300
 		end
-		if tGroundTargetSkill[dwSkillID] or dwSkillID == 2212 or (tCombatGroundSkills and tCombatGroundSkills[dwSkillID]) then
+		if not selfPlacement and bGround then
 			DoSmartSelectPoint(dwSkillID)
 		end
 		local now = (GetTime and GetTime()) or 0
 		local skill = (GetSkill and GetSkill(dwSkillID, dwLevel)) or nil
 		local bIsChan = (skill and skill.bIsChannelSkill) or tChannelSkill[dwSkillID]
-		local bIsGround = (tGroundTargetSkill and tGroundTargetSkill[dwSkillID]) or dwSkillID == 2212 or (tCombatGroundSkills and tCombatGroundSkills[dwSkillID])
 		if now > 0 and not tOffGCDSkill[dwSkillID] and not bIsChanneling and not bWasChanneling then
-			local nLock = bIsGround and 650 or (bIsChan and 500 or 260)
+			local nLock = bGround and 650 or (bIsChan and 500 or 260)
 			if now + nLock > nGlobalCastLockUntil then
 				nGlobalCastLockUntil = now + nLock
 			end
-		end
-		local szName = (Table_GetSkillName and Table_GetSkillName(dwSkillID, dwLevel)) or tostring(dwSkillID)
-		if XMCore_Sys then
-			XMCore_Sys("[xMacro] -> " .. tostring(szName))
 		end
 		if bIsChan and bProtectChannelSkill and dwSkillID ~= 300 then
 			return false
@@ -3450,15 +3490,13 @@ RegisterEvent("UPDATE_SELECT_TARGET", function()
 	TarCache:Set(tar)
 end)
 
-local function OpenSkillBoxes()
-	local frame = Wnd.OpenWindow("Interface\\xMacro\\xMacro.ini", "xMacro")
-	local hBox = frame:Lookup("",""):Lookup("Handle_Box")
-	tSkillBox[1] = hBox:Lookup("Box")
-	tSkillBox[2] = hBox:Lookup("Box_P")
-end
-
 RegisterEvent("CUSTOM_DATA_LOADED", function()
-	if arg0 == "Role" then OpenSkillBoxes() end
+	if arg0 == "Role" then
+		local frame = Wnd.OpenWindow("Interface\\xMacro\\xMacro.ini", "xMacro")
+		local hBox = frame:Lookup("",""):Lookup("Handle_Box")
+		tSkillBox[1] = hBox:Lookup("Box")
+		tSkillBox[2] = hBox:Lookup("Box_P")
+	end
 end)
 
 
@@ -3602,9 +3640,39 @@ RegisterEvent("SYNC_ROLE_DATA_END", function()
 	end
 end)
 
+local szFeetPlacement = "@[Ff][Ee][Ee][Tt]"
+local szFeetPrefix = "^%s*%[%s*" .. szFeetPlacement .. "%s*%]%s*"
+local szFeetCondition = "([,;&])%s*" .. szFeetPlacement .. "%s*([,;&])"
+local szFeetSuffix = "%s+" .. szFeetPlacement .. "%s*$"
+
+local function TakeFeetPlacement(condition)
+	if not condition or not condition:find("@", 1, true) then return condition, false end
+	-- Treat a standalone placement option as part of the cast, not a condition.
+	local padded = "," .. condition .. ","
+	local function JoinConditions(before, after)
+		return after == ";" and after or before
+	end
+	local removed
+	local atFeet = false
+	repeat
+		padded, removed = padded:gsub(szFeetCondition, JoinConditions)
+		atFeet = atFeet or removed > 0
+	until removed == 0
+	if not atFeet then return condition, false end
+	local remaining = padded:sub(2, -2):gsub("%s*([,;&])%s*", "%1"):match("^%s*(.-)%s*$")
+	return remaining ~= "" and remaining or nil, true
+end
+
 local function ExecuteSkillCommand(szText)
 	szText = szText or ""
+	local prefixCount = 0
+	local hasPlacement = szText:find("@", 1, true) ~= nil
+	if hasPlacement then
+		szText, prefixCount = szText:gsub(szFeetPrefix, "", 1)
+	end
 	local szCondition, szContent = szText:match("^[ \t]*[%[](.+)[%]][ \t]*(.-)[ \t]*$")
+	local conditionAtFeet
+	szCondition, conditionAtFeet = TakeFeetPlacement(szCondition)
 	szText = szContent or szText
 	szText = string.gsub(szText, "^[ \t]*(.-)[ \t]*$", "%1")
 	local tSkills = SplitString(szText, ",")
@@ -3614,6 +3682,11 @@ local function ExecuteSkillCommand(szText)
 		MeCache:Set(me)
 		TarCache:Set(GetCurrentTargetObject())
 		for _, v in ipairs(tSkills) do
+			local suffixCount = 0
+			if hasPlacement then
+				v, suffixCount = v:gsub(szFeetSuffix, "")
+			end
+			local atFeet = prefixCount > 0 or conditionAtFeet or suffixCount > 0
 			if v == "Nhảy lùi" then
 				local bCool, nLeft, nTotal = me.GetSkillCDProgress(9007, 1)
 				if not bCool or nLeft == 0 and nTotal == 0 then
@@ -3635,7 +3708,7 @@ local function ExecuteSkillCommand(szText)
 				local dwSkillID, dwLevel = GetPlayerSkillInfo(v)
 				if dwSkillID then
 					if UITestCast(dwSkillID, dwLevel, 1) then
-						return OnCastPlayerSkill(me, dwSkillID, dwLevel)
+						return OnCastPlayerSkill(me, dwSkillID, dwLevel, atFeet)
 					elseif dwSkillID == 300 and me.GetOTActionState and me.GetOTActionState() == 2 and IsChannelingNgungThan(me) then
 						return true
 					end
@@ -3672,8 +3745,24 @@ AppendCommand = function(szCmd, fn)
 end
 
 AppendCommand("skill", ExecuteSkillCommand)
-AppendCommand("cast", ExecuteSkillCommand)
-AppendCommand("fcast", ExecuteSkillCommand)
+
+-- The client exposes a single public handler per command. Keep xMacro's
+-- script handlers local and let public casts use AIO when it is loaded.
+xMacro.NativeCastRoutes = {}
+local function RegisterNativeCastCommand(command, nativeHandler)
+	_tCommands[command] = nativeHandler
+	local aioCommands = AIOMacroRuntime and AIOMacroRuntime.CastCommands
+	if not _OrigAppendCommand or (aioCommands and aioCommands[command]) then return end
+
+	_OrigAppendCommand(command, function(text)
+		local commands = AIOMacroRuntime and AIOMacroRuntime.CastCommands
+		local handler = commands and commands[command] or nativeHandler
+		return handler(text)
+	end)
+	xMacro.NativeCastRoutes[command] = true
+end
+RegisterNativeCastCommand("cast", ExecuteSkillCommand)
+RegisterNativeCastCommand("fcast", ExecuteSkillCommand)
 
 AppendCommand("config", function(szText)
 	szText = szText or ""
@@ -3935,9 +4024,16 @@ end)
 --   Ten Buff@3
 -- ================================================================
 
+local function XMCore_Sys(msg)
+    if OutputMessage then
+        OutputMessage("MSG_SYS", tostring(msg) .. "\n")
+    else
+        print(msg)
+    end
+end
 
 AppendCommand("xver", function(szText)
-    XMCore_Sys("[xMacro] Generic Core 1.5 NAME TEST loaded")
+    XMCore_Sys("[xMacro] Core 1.5")
 end)
 
 local function XMCore_IsBusy(me)
@@ -4084,16 +4180,18 @@ tOptions["mbufflv"] = function(szCmp, szVal, me, tar)
 end
 
 -- Generic cast stop. Chi dung khi macro text tu quyet dinh dieu kien can ngat.
-AppendCommand("stopcast", function(szText)
+RegisterNativeCastCommand("stopcast", function(szText)
     local cond = nil
     if szText and szText ~= "" then
         cond = szText:match("^%s*%[(.+)%]%s*$")
+        if not cond and not szText:match("^%s*$") then return end
     end
     if cond and not ProcessCondition(cond) then return end
 
     local me = GetClientPlayer() or MeCache:Get()
-    if not me then return end
-    if XMCore_IsBusy(me) then me.StopCurrentAction() end
+    if me and type(me.StopCurrentAction) == "function" and XMCore_IsBusy(me) then
+        pcall(me.StopCurrentAction)
+    end
 end)
 
 -- Direct skill request, bo qua UITestCast.
@@ -4111,10 +4209,6 @@ AppendCommand("skillraw", function(szText)
     local id, lv = GetPlayerSkillInfo(content)
     if id then
         OnAddOnUseSkill(id, lv)
-        if XMCore_Sys then
-            local szName = (Table_GetSkillName and Table_GetSkillName(id, lv)) or tostring(content)
-            XMCore_Sys("[xMacro Raw] -> " .. tostring(szName))
-        end
         return true
     end
     return false
@@ -4697,13 +4791,13 @@ end
 
 -- Khoi tao an toan UI xMacro.ini
 if Wnd and Wnd.OpenWindow then
-    pcall(OpenSkillBoxes)
+    pcall(Wnd.OpenWindow, "Interface/xMacro/xMacro.ini", "xMacro")
 end
 
 if RegisterEvent then
     pcall(RegisterEvent, "PLAYER_ENTER_SCENE", function()
         if Wnd and Wnd.OpenWindow then
-            pcall(OpenSkillBoxes)
+            pcall(Wnd.OpenWindow, "Interface/xMacro/xMacro.ini", "xMacro")
         end
         if HookUserSelectPoint then pcall(HookUserSelectPoint) end
     end)
@@ -4740,10 +4834,10 @@ function ExecuteMacroCommand(szMacroText)
 
     -- Chi chan khi dang thi trien chuan bi (prepare = 1).
     -- Dang dan dao (channel = 2) thi khong chan de macro quet skill va tu dong ngat dan dao khi danh chieu!
-    if not IsThaiHu(me) and not IsOTStuck(me) then
+    if not IsOTStuck(me) then
         local okOT, nOT = pcall(function() return me.GetOTActionState() end)
         local nOTState = okOT and tonumber(nOT or 0) or 0
-        if nOTState == 1 and not IsChannelingNgungThan(me) then
+        if nOTState == 1 then
             return false
         end
         if nOTState ~= 2 and me.GetSkillPrepareState then
@@ -4850,7 +4944,7 @@ if AppendCommand then
     pcall(AppendCommand, "rl", function() if ReloadUIAddon then ReloadUIAddon() end end)
 end
 
-XMCore_Sys("[xMacro] Generic Core 1.5 San sang (Thai Hu AIO14)")
+XMCore_Sys("[xMacro] Generic Core 1.5 San sang")
 -- ================================================================
 
 -- Private lexical dependencies shared with independently loaded school modules.
@@ -4959,13 +5053,11 @@ local DEFAULT_VANHOA_MACRO = [[
 -- 3. Mở màn: Thủy Nguyệt (off-GCD)
 /skill [nocd:Thủy Nguyệt Vô Gian,nombuff:Lan Thôi Ngọc Chiết] Thủy Nguyệt Vô Gian
 
--- 4. Giai đoạn 1: Mở màn phủ đủ 3 DOT, cast 1 lần Dương Minh Chỉ trước khi Nổ Ngọc Thạch đợt đầu
+-- 4. Mở màn phủ đủ 3 DOT. Ngọc Thạch cần Tứ Du còn ít nhất 6 giây.
 /skill [buff:Thủy Nguyệt Vô Gian,nombuff:Lan Thôi Ngọc Chiết] Lan Thôi Ngọc Chiết
 /skill [nombuff:Thương Dương Chỉ] Thương Dương Chỉ
 /skill [nombuff:Chung Linh Dục Tú] Chung Linh Dục Tú
 /skill [mbuff:Thương Dương Chỉ,mbuff:Chung Linh Dục Tú,nocd:Ngọc Thạch Câu Phần,nombuff:Lan Thôi Ngọc Chiết] Lan Thôi Ngọc Chiết
-/skill [mbuff:Lan Thôi Ngọc Chiết,mbuff:Thương Dương Chỉ,mbuff:Chung Linh Dục Tú,nocd:Loạn Tửu Thanh Hà,lastcast:Dương Minh Chỉ] Ngọc Thạch Câu Phần
-/skill [mbuff:Lan Thôi Ngọc Chiết,mbuff:Thương Dương Chỉ,mbuff:Chung Linh Dục Tú,nocd:Loạn Tửu Thanh Hà] Dương Minh Chỉ
 
 -- 5. Giai đoạn 2: Kích hoạt Loạn Tửu Thanh Hà:
 -- CHỈ BẬT KHI NGỌC THẠCH VỪA NỔ (đang CD) VÀ ĐÃ PHỦ ĐỦ 2 DOT (Thương Dương & Chung Linh)
@@ -4976,14 +5068,15 @@ local DEFAULT_VANHOA_MACRO = [[
 /skill [buff:Loạn Tửu Thanh Hà,nombuff:Thương Dương Chỉ] Thương Dương Chỉ
 /skill [buff:Loạn Tửu Thanh Hà,nombuff:Chung Linh Dục Tú] Chung Linh Dục Tú
 -- b) Cuối Loạn Tửu <=2s: nổ trực tiếp 2 DOT còn >=5s, không thêm Lan Thôi
-/skill [buff:Loạn Tửu Thanh Hà,bufftime:Loạn Tửu Thanh Hà<=2,mbufftime:Thương Dương Chỉ>=5,mbufftime:Chung Linh Dục Tú>=5,nocd:Ngọc Thạch Câu Phần] Ngọc Thạch Câu Phần
+/skill [buff:Loạn Tửu Thanh Hà,bufftime:Loạn Tửu Thanh Hà<=2,mbufftime:Thương Dương Chỉ>=5,mbufftime:Chung Linh Dục Tú>=5,nocd:Ngọc Thạch Câu Phần,bufftime:1239>=6] Ngọc Thạch Câu Phần
 -- c) Chỉ làm mới Phệ Cốt khi mất / còn <=4s; không chèn Thương Dương để gom tầng
 -- d) Khi chưa cần nổ Ngọc Thạch: CHỈ ĐÁNH DƯƠNG MINH CHỈ!
 /skill [buff:Loạn Tửu Thanh Hà] Dương Minh Chỉ
 
 -- 7. Giai đoạn 4: Vòng lặp bình ổn (ngoài Loạn Tửu)
+/skill [nobuff:Loạn Tửu Thanh Hà,mbuff:Lan Thôi Ngọc Chiết,mbuff:Thương Dương Chỉ,mbuff:Chung Linh Dục Tú,nocd:Ngọc Thạch Câu Phần,bufftime:1239>=6] Ngọc Thạch Câu Phần
+/skill [nobuff:Loạn Tửu Thanh Hà,mbuff:Lan Thôi Ngọc Chiết,mbuff:Thương Dương Chỉ,mbuff:Chung Linh Dục Tú,nocd:Ngọc Thạch Câu Phần,nobuff:1239;nobuff:Loạn Tửu Thanh Hà,mbuff:Lan Thôi Ngọc Chiết,mbuff:Thương Dương Chỉ,mbuff:Chung Linh Dục Tú,nocd:Ngọc Thạch Câu Phần,bufftime:1239<6] Dương Minh Chỉ
 /skill [tnobuff:Phệ Cốt;tbufftime:Phệ Cốt<3] Thương Dương Chỉ
-/skill [mbuff:Lan Thôi Ngọc Chiết,mbuff:Thương Dương Chỉ,mbuff:Chung Linh Dục Tú] Ngọc Thạch Câu Phần
 /skill [mbuff:Thương Dương Chỉ,mbuff:Chung Linh Dục Tú,nocd:Ngọc Thạch Câu Phần,nombuff:Lan Thôi Ngọc Chiết] Lan Thôi Ngọc Chiết
 
 -- 8. Di chuyển (Instant Cast - zero downtime)
@@ -4997,14 +5090,15 @@ local function Create(deps)
 local CheckPrepare = deps.CheckPrepare
 local GetCurrentTargetObject = deps.GetCurrentTargetObject
 local XMCore_Sys = deps.XMCore_Sys
+local CombatTrace = xMacro.DebugCombatChat == true and XMCore_Sys
 local XMCore_UseEquipSlot = deps.XMCore_UseEquipSlot
 local tLastCast = deps.tLastCast
 local tSkillCastFrame = deps.tSkillCastFrame
 local tVanHoaCycle = {}
 local nCLRequest = 0
 local function CLLog(p, phase, detail)
-    if p and p.skill == 189 and XMCore_Sys then
-        XMCore_Sys(string.format("[xMacro CL] req=%s target=%s frame=%s %s %s",
+    if p and p.skill == 189 and CombatTrace then
+        CombatTrace(string.format("[xMacro CL] req=%s target=%s frame=%s %s %s",
             tostring(p.request), tostring(p.target),
             tostring((GetLogicFrameCount and GetLogicFrameCount()) or 0), phase, detail or ""))
     end
@@ -5027,11 +5121,6 @@ if RegisterEvent then
             and tonumber(arg0) == tonumber(me.dwID) and tonumber(arg1) == 189 then
             p.castEvent = (GetLogicFrameCount and GetLogicFrameCount()) or 0
             CLLog(p, "CAST_EVENT", p.dotOK and "game reported skill; DOT already observed" or "game reported skill; waiting for DOT")
-        end
-        if me and tonumber(arg0) == tonumber(me.dwID) and tonumber(arg1) == 179 then
-            if tVanHoaCycle and tVanHoaCycle.firstNTFrame == nil then
-                tVanHoaCycle.openerDMC = true
-            end
         end
     end)
 end
@@ -5299,10 +5388,9 @@ local function Run(szName)
             cycle.afterNT, cycle.dots, cycle.nt, cycle.pendingDOT = true, {}, nil, nil
             cycle.lateDots = {}
             if p.fullDOTs then cycle.firstNTFrame = cycle.firstNTFrame or nCurFrame end
-            cycle.openerDMC = nil
             cycle.ltDone = HasLoanTuuBuff() or not IsSkillReady(LT_SKILL_ID)
             cycle.ltPhase = nil
-            if XMCore_Sys then XMCore_Sys("[xMacro LT] NT_CONFIRMED target="..tostring(dwTargetID)
+            if CombatTrace then CombatTrace("[xMacro LT] NT_CONFIRMED target="..tostring(dwTargetID)
                 .." evidence="..(p.castEvent and "CAST_EVENT" or "CD_RISE")) end
         elseif nCurFrame - p.frame >= 48 then
             cycle.nt = nil
@@ -5322,7 +5410,7 @@ local function Run(szName)
                 or (b.nStartFrame and b.nStartFrame >= d.frame and b.nStartFrame ~= d.starting)) then
                 d.confirmed = true
                 cycle.dots[id], cycle.lateDots[id] = d, nil
-                if XMCore_Sys then XMCore_Sys("[xMacro LT] NEW_DOT_OK buff="..tostring(id)
+                if CombatTrace then CombatTrace("[xMacro LT] NEW_DOT_OK buff="..tostring(id)
                     .." target="..tostring(dwTargetID).." end="..tostring(b.nEndFrame)
                     .." late="..tostring(d == late)) end
             elseif d ~= late and nCurFrame - d.frame >= 80 and not (cycle.pendingDOT
@@ -5507,12 +5595,12 @@ local function Run(szName)
         else phase="READY_FOR_LT" end
         if phase ~= cycle.ltPhase then
             cycle.ltPhase = phase
-            if XMCore_Sys then XMCore_Sys("[xMacro LT] "..phase.." target="..tostring(dwTargetID)) end
+            if CombatTrace then CombatTrace("[xMacro LT] "..phase.." target="..tostring(dwTargetID)) end
         end
     end
 
-    local isOpener = (cycle.firstNTFrame == nil and not cycle.afterNT)
-    local hasOpenerDMC = (cycle.openerDMC == true or lastcast(179))
+    local nTuDuTime = GetPlayerBuffTime(1239)
+    local bTuDuReady = nTuDuTime >= 6
     local okLTLevel, ltLevel = pcall(function() return me.GetSkillLevel(LT_SKILL_ID) end)
     local diag = {
         version=11,frame=nCurFrame,target=dwTargetID,buffs_known=targetBuffsKnown,
@@ -5525,7 +5613,7 @@ local function Run(szName)
         phe_urgent=bPheUrgent == true,phe_build=bPheBuild == true,phe_wait=bPheGrace,
         first_nt_frame=cycle.firstNTFrame or 0,lt_gate=CanActivateLT() == true,
         after_nt=cycle.afterNT == true,nt_pending=cycle.nt ~= nil,nt_cd=nNTCD,
-        opener_dmc=hasOpenerDMC == true,
+        tu_du_time=nTuDuTime,
         pending_dot=cycle.pendingDOT and cycle.pendingDOT.skill or 0,
         need_td=NeedReapply(666) == true,need_cl=NeedReapply(714) == true,
         has_td=HasTargetBuff(666),has_cl=HasTargetBuff(714),cl_guard=cycle.clGuard ~= nil,
@@ -5562,11 +5650,11 @@ local function Run(szName)
     if (bIsPreparing or bIsOT) and CanStopAppliedDOT(dwPrepSkillID) then
         if cycle.stopAttempt then diag.decision="WAIT_DOT_STOP_ACK";return false end
         cycle.stopAttempt={frame=nCurFrame,reason="DOT_ALREADY_APPLIED"}
-        if XMCore_Sys then XMCore_Sys("[xMacro DOT] STOP reason=DOT_ALREADY_APPLIED current="..tostring(dwPrepSkillID)) end
+        if CombatTrace then CombatTrace("[xMacro DOT] STOP reason=DOT_ALREADY_APPLIED current="..tostring(dwPrepSkillID)) end
         local stopped,result=pcall(function() return me.StopCurrentAction() end)
         if not stopped or result == false then
             diag.decision="DOT_STOP_REJECTED"
-            if XMCore_Sys then XMCore_Sys("[xMacro DOT] STOP_REJECTED; wait for current cast") end
+            if CombatTrace then CombatTrace("[xMacro DOT] STOP_REJECTED; wait for current cast") end
             return false
         end
         local ok,preparing=pcall(function() return me.GetSkillPrepareState() end)
@@ -5703,14 +5791,17 @@ local function Run(szName)
         return false
     end
 
-    -- Stable Lan Thoi -> NT handoff takes priority over another filler cast.
     local bHas666 = HasTargetBuff(666, "Thuong Duong")
     local bHas714 = HasTargetBuff(714, "Chung Linh")
     local bHasLanThoi = HasTargetLanThoi()
 
-    if not HasLoanTuuBuff() and (not isOpener or hasOpenerDMC) and lastcast(190) and bHas666
+    -- When three DOTs are up, refresh Tứ Du before detonating if needed.
+    if not HasLoanTuuBuff() and bHas666
         and bHas714 and bHasLanThoi and IsSkillReady(182) then
-        return Cast(182, "Ngoc Thach Cau Phan")
+        if bTuDuReady then return Cast(182, "Ngoc Thach Cau Phan") end
+        if (not bMoving or HasThuyNguyetBuff()) and IsSkillReady(179) then
+            return Cast(179, "Duong Minh Chi")
+        end
     end
 
     -- I. PHỦ 3-DOT TỨC THỜI (HỖ TRỢ CẢ LOẠN TỬU VÀ THỦY NGUYỆT 0s VẬN KHÍ):
@@ -5718,6 +5809,12 @@ local function Run(szName)
     -- During LT, detonate two DOTs directly near buff end; never add Lan Thoi.
     -- A main DOT with less than 5s remaining vetoes this detonation.
     if HasLoanTuuBuff() then
+        if CanDetonateLT() and IsSkillReady(182) then
+            if bTuDuReady then return Cast(182, "Ngoc Thach Cau Phan") end
+            if (not bMoving or HasPlayerBuff(2726) or HasThuyNguyetBuff()) and IsSkillReady(179) then
+                return Cast(179, "Duong Minh Chi")
+            end
+        end
         -- 1. Buff lai Thuong Duong Chi neu bi no DOT / thieu DOT
         if bNeedTD
             and not (cycle.dots[666] and not cycle.dots[666].confirmed) and IsSkillReady(180) then
@@ -5727,12 +5824,6 @@ local function Run(szName)
         -- 2. Buff lai Chung Linh Duc Tu neu bi no DOT / thieu DOT (tuc thoi 0s duoi Loan Tuu)
         if not NeedReapply(666) and not HasTargetBuff(714, "Chung Linh") and not (cycle.dots[714] and not cycle.dots[714].confirmed) and IsSkillReady(189) then
             if CanRequestCL() then return Cast(189, "Chung Linh Duc Tu") end
-        end
-
-        -- 3. Kiem tra xem DA DEN LUC CAN NO NGOC THACH CHUA:
-
-        if CanDetonateLT() and IsSkillReady(182) then
-            return Cast(182, "Ngoc Thach Cau Phan")
         end
 
         -- 4. Khi chua can no Ngoc Thach: CHI CAN DANH DUONG MINH CHI (179)!
@@ -5785,19 +5876,6 @@ local function Run(szName)
         end
     end
 
-    -- J. KÍCH NỔ NGỌC THẠCH CÂU PHẦN (ID 182):
-    -- Opener: Khi đã đủ 3 DOT, phải cast 1 lần Dương Minh Chỉ trước khi nổ Ngọc Thạch.
-    if not HasLoanTuuBuff() and bHas666 and bHasLanThoi and bHas714 then
-        if isOpener and not hasOpenerDMC then
-            if (not bMoving or HasPlayerBuff(2726) or HasThuyNguyetBuff()) and IsSkillReady(179) then
-                return Cast(179, "Duong Minh Chi")
-            end
-        elseif IsSkillReady(182) then
-            -- Outside LT, the opener/stable rotation still requires three DOTs.
-            return Cast(182, "Ngoc Thach Cau Phan")
-        end
-    end
-
     -- K. Toi uu hoa khi DI CHUYEN (Moving - zero downtime):
     if bMoving then
         -- 1. Neu co buff tuc thoi tu Loan Tuu hoac Thuy Nguyet thi van ban duoc Duong Minh Chi
@@ -5820,7 +5898,7 @@ local function Run(szName)
     return false
     end
 
-    local id, name, pendant = SelectSkill()
+    local id, _, pendant = SelectSkill()
     diag.selected=id or 0
     diag.target_preparing=tar and CheckPrepare(tar) or false
     if id == 183 and not diag.target_preparing then
@@ -5834,13 +5912,12 @@ local function Run(szName)
         diag.decision="CL_LASTCAST_OR_DOT_BLOCKED";return false
     end
     if id == 182 then
+        if not bTuDuReady then diag.decision="NT_REQUIRES_TU_DU";return false end
         if HasLoanTuuBuff() then
             if not CanDetonateLT() then diag.decision="LT_NT_REQUIRES_FIVE_SECONDS";return false end
         elseif cycle.nt or cycle.pendingDOT or not targetBuffsKnown
             or not HasTargetBuff(666) or not HasTargetBuff(714) or not HasTargetLanThoi() then
             diag.decision="NT_REQUIRES_THREE_DOTS";return false
-        elseif isOpener and not hasOpenerDMC then
-            diag.decision="OPENER_NT_REQUIRES_DMC";return false
         end
     end
     -- Bich Lac may use the pendant only when the normal combo chooses NT.
@@ -5888,10 +5965,10 @@ local function Run(szName)
         end
         cycle.stopAttempt = {frame=nCurFrame, reason=reason}
         local stopTag="[xMacro DMC]"
-        if XMCore_Sys then XMCore_Sys(stopTag.." STOP reason="..reason.." current="..tostring(dwPrepSkillID).." next="..tostring(id)) end
+        if CombatTrace then CombatTrace(stopTag.." STOP reason="..reason.." current="..tostring(dwPrepSkillID).." next="..tostring(id)) end
         local stopped, result = pcall(function() return me.StopCurrentAction() end)
         if not stopped or result == false then
-            if XMCore_Sys then XMCore_Sys(stopTag.." STOP_REJECTED; wait for current cast") end
+            if CombatTrace then CombatTrace(stopTag.." STOP_REJECTED; wait for current cast") end
             return false
         end
         -- Some clients acknowledge StopCurrentAction asynchronously. Never send
@@ -5917,7 +5994,7 @@ local function Run(szName)
         if not phe then cycle.pheTries = cycle.pheTries + 1 end
         cycle.pheLast = nCurFrame
         cycle.phePending = {frame=nCurFrame,stacks=nPheStacks,ending=phe and phe.nEndFrame,hadBuff=phe ~= nil}
-        if XMCore_Sys then XMCore_Sys("[xMacro PHE] "..(bPheUrgent and "REFRESH" or "BUILD")
+        if CombatTrace then CombatTrace("[xMacro PHE] "..(bPheUrgent and "REFRESH" or "BUILD")
             .." stacks="..tostring(nPheStacks or 0).." time="..tostring(nPheTime)) end
     end
     if id == 180 or id == 189 or id == 190 then
@@ -5940,7 +6017,7 @@ local function Run(szName)
     if id == 184 and dispelCandidate then
         local previous = cycle.dispels[dispelCandidate.key]
         cycle.dispels[dispelCandidate.key] = {frame=nCurFrame,tries=(previous and previous.tries or 0)+1}
-        if XMCore_Sys then XMCore_Sys("[xMacro DISPEL] REQUEST skill=184 buff="..tostring(dispelCandidate.buff)) end
+        if CombatTrace then CombatTrace("[xMacro DISPEL] REQUEST skill=184 buff="..tostring(dispelCandidate.buff)) end
     end
     if pendant and XMCore_UseEquipSlot then
         pcall(XMCore_UseEquipSlot, EQUIPMENT_INVENTORY.PENDANT, false)
@@ -5959,10 +6036,8 @@ local function Run(szName)
     if not okSend or result == false then
         if id == 182 then cycle.nt = nil end
         if id == 180 then cycle.phePending = nil end
-        if id == 179 then cycle.openerDMC = nil end
         return false
     end
-    if id ~= 189 and XMCore_Sys then XMCore_Sys("[xMacro] -> " .. tostring(name)) end
     return true
 end
 
@@ -7091,23 +7166,31 @@ end
 -- BEGIN Schools/ThuanDuong/ThaiHuKiemY.lua
 do
 local function InitializeModule()
--- Thái Hư Kiếm Ý (10014), rotation AIO 14 dòng.
+-- Thái Hư Kiếm Ý (10014) - Nội công DPS Kiếm Thuần Dương v80
+-- Khí trường chính: Toái Tinh Thần (thả vào mục tiêu).
+-- Bùng nổ sát thương: Thao Quang Dưỡng Hối (ID 313) khi áp sát mục tiêu (<=4m) và Khí <= 2 ô.
+-- Combo kích nổ 3 khí trường trên sân (<=10m): Toái Tinh Thần (mục tiêu) + Hóa Tam Thanh (mục tiêu) + Lăng Thái Hư (bản thân).
+-- Điều kiện kích nổ Nhân Kiếm Hợp Nhất (ID 588): Toái Tinh Thần không CD, không có buff Thao Quang Dưỡng Hối (hoặc đang di chuyển có thể nổ ngay).
+-- Dự phòng hồi mana bằng Bão Nguyên Quy Nhất khi mana < 40% và Khí Điểm >= 8.
+-- Chuỗi dồn sát thương: Bát Hoang Quy Nguyên + Vô Ngã Vô Kiếm (khi Khí Điểm >= 8).
+-- Hồi khí điểm: Tam Hoàn Sáo Nguyệt (ID 364) + kẹp Ngưng Thần Tụ Khí trong GCD (卡凝神).
 xMacro.Schools.RegisterDamageScript("ThuanDuong", "ThaiHuKiemY", {[10014] = [[
 #name ThuanDuong_ThaiHuKiemY_80
-/fcast [mana<0.40 & qidian>8] Bão Nguyên Thủ Khuyết
-/fcast [buff:Toái Tinh Thần & buff:Sinh Thái Cực] Nhân Kiếm Hợp Nhất
-/fcast [tcast & distance<=20] Kiếm Phi Kinh Thiên
-/fcast [distance<=5 & qidian<8 & nobuff:Thao Quang Dưỡng Hối] Thao Quang Dưỡng Hối
-/fcast [distance<=5 & tnobuff:Vạn Kiếm Quy Tông] Vạn Kiếm Quy Tông
-/fcast [qidian<9 & nobuff:Toái Tinh Thần] Toái Tinh Thần
-/fcast [qidian>8] Vô Ngã Vô Kiếm
-/fcast Bát Hoang Quy Nguyên
-/fcast Thiên Địa Vô Cực
-/fcast [qidian<9 & nobuff:Hóa Tam Thanh] Hóa Tam Thanh
-/fcast [distance<=5 & qidian<10] Vạn Kiếm Quy Tông
-/fcast [qidian<9 & nobuff:Sinh Thái Cực] Sinh Thái Cực
-/fcast Tam Hoàn Sáo Nguyệt
-/cast [qidian<10] Ngưng Thần Tụ Khí
+/skill [tprepare,distance<=4] Kiếm Phi Kinh Thiên
+/skill [nobuff:Toái Tinh Thần;noqichang:Toái Tinh Thần] Toái Tinh Thần
+/skill [distance<=4,tnobuff:Vạn Kiếm Quy Tông] Vạn Kiếm Quy Tông
+/skill [distance<=4,qidian<=2] Thao Quang Dưỡng Hối
+/skill [mana<0.40,qidian>=8] Bão Nguyên Quy Nhất
+/skill [tlife<0.40] Bát Hoang Quy Nguyên
+/skill [qidian>=8] Vô Ngã Vô Kiếm
+/skill [distance<=4,nocd:Toái Tinh Thần,nobuff:Thao Quang Dưỡng Hối,qichang:Toái Tinh Thần,qichang:Hóa Tam Thanh,qichang:Lăng Thái Hư] Nhân Kiếm Hợp Nhất
+/skill [moving,distance<=10,nocd:Toái Tinh Thần,nobuff:Thao Quang Dưỡng Hối,qichang:Toái Tinh Thần|Hóa Tam Thanh|Lăng Thái Hư] Nhân Kiếm Hợp Nhất
+/skill [distance<=4,nocd:Toái Tinh Thần,nobuff:Thao Quang Dưỡng Hối,cdtime:Nhân Kiếm Hợp Nhất<=3,qichang:Toái Tinh Thần,noqichang:Hóa Tam Thanh] Hóa Tam Thanh
+/skill [distance<=4,nocd:Toái Tinh Thần,nobuff:Thao Quang Dưỡng Hối,cdtime:Nhân Kiếm Hợp Nhất<=3,qichang:Toái Tinh Thần,qichang:Hóa Tam Thanh,noqichang:Lăng Thái Hư] Lăng Thái Hư
+/skill Bát Hoang Quy Nguyên
+/skill Thiên Địa Vô Cực
+/skill Tam Hoàn Sáo Nguyệt
+/skill [qidian<10] Ngưng Thần Tụ Khí
 ]]})
 end
 local ok, result = pcall(InitializeModule)
@@ -7547,7 +7630,7 @@ local function OnXMacroCommand(szText)
         if upper == "SYNC" or upper == "UPDATE" or upper == "API" or upper == "CLOUD" then
             -- 1. Goi truc tiep Cloud API in-game (DKMacro style)
             xMacro.FetchCloudRotations(false)
-            -- 2. Dong thoi gui tin hieu cho background bridge neu dang mo start_xmacro.bat
+            -- 2. Gui tin hieu neu GitHub Sync dang chay o che do Watch
             local reqFile = "interface\\xMacro\\github_sync_request.jx3dat"
             if SaveLUAData then
                 pcall(SaveLUAData, reqFile, {action = "SYNC", time = (GetLogicFrameCount and GetLogicFrameCount()) or 0})
@@ -7618,28 +7701,7 @@ if RegisterEvent then
     end)
 end
 
--- Optional menu integration. The existing HUD also opens on its own.
-local registeredPanels = {}
-local function OpenKeySpamPanel()
-    if not (xMacro.Runtime and xMacro.Runtime.ready) then return end
-    local hold = xMacro.HoldKey
-    if hold and hold.EnsureHUD then hold.EnsureHUD() end
-end
-
-local function RegisterAddonPanels()
-    local function Register(api)
-        if not api or registeredPanels[api] or type(api.RegisterPanel) ~= "function" then return end
-        if pcall(api.RegisterPanel, "xMacro", 354, nil, {OnPanelActive = OpenKeySpamPanel}) then
-            registeredPanels[api] = true
-        end
-    end
-    Register(AIO)
-    Register(HM)
-    RegisterSlashCommands()
-end
-
-RegisterAddonPanels()
-if RegisterEvent then pcall(RegisterEvent, "LOADING_END", RegisterAddonPanels) end
+if RegisterEvent then pcall(RegisterEvent, "LOADING_END", RegisterSlashCommands) end
 end
 local ok, result = pcall(InitializeModule)
 runtimeStatus.modules["Macro.lua"] = ok
@@ -7649,662 +7711,6 @@ if not ok then
 end
 end
 -- END Macro.lua
-end
-
-do
-local runtimeStatus = type(xMacro) == "table" and xMacro.Runtime
-if type(runtimeStatus) ~= "table" or runtimeStatus.nativeLayout ~= "ordered-v2" then
-    macro = function() return false end
-    if type(xMacro) == "table" then xMacro.Run = macro end
-    error("xMacro native bootstrap missing; combo disabled")
-end
-if runtimeStatus.nextNative ~= 15 then
-    runtimeStatus.ready = false
-    macro = function() return false end
-    xMacro.Run = macro
-    error("xMacro native load order invalid; combo disabled")
-end
-runtimeStatus.nextNative = 16
-local function ReportStartup(message)
-    if OutputMessage then pcall(OutputMessage, "MSG_SYS", "[xMacro 0.9.7] " .. message .. "\n") end
-end
--- BEGIN Features/KeySpam.lua
-do
-local function InitializeModule()
--- Native game panel and typed file bridge. Combat rotation stays in Macro.lua.
-xMacro = xMacro or {}
-xMacro.HoldKey = xMacro.HoldKey or {}
-local hold = xMacro.HoldKey
-local controlFile = "interface\\xMacro\\hold_key_control.jx3dat"
-local statusFile = "interface\\xMacro\\hold_key_status.jx3dat"
-local uiFile = "interface\\xMacro\\hold_key_ui.jx3dat"
-local frame, enabled, runId = nil, false, 0
-local uiX, uiY, mini = 260, 180, false
-local interval_ms = 50
-local groundMode = "target"
-local keys = {"1", "", "", ""}
-local notice = "Mo start_xmacro.bat mot lan."
-local status, lastSeq, lastPid, seenAt = {}, nil, nil, -10000
-local nextPoll, dragging = 0, nil
-local nextDiagnostic = 0
-local function Now() return (GetTime and GetTime()) or 0 end
-local function Read(path)
-    if not LoadLUAData then return nil end
-    local ok, data = pcall(LoadLUAData, path)
-    if ok and type(data) == "table" then return data end
-end
-local MOD_SHIFT, MOD_CTRL, MOD_ALT = 256, 512, 1024
-local names = {
-    LBUTTON=1, MOUSE1=1, LMB=1,
-    RBUTTON=2, MOUSE2=2, RMB=2,
-    CANCEL=3,
-    MBUTTON=4, MOUSE3=4, MMB=4,
-    MOUSE4=5, XBUTTON1=5, MB4=5, M4=5,
-    MOUSE5=6, XBUTTON2=6, MB5=6, M5=6,
-    BACKSPACE=8, BS=8, BKSP=8, BACK=8,
-    TAB=9,
-    CLEAR=12,
-    ENTER=13, RETURN=13, RET=13,
-    SHIFT=16, LSHIFT=160, RSHIFT=161,
-    CTRL=17, CONTROL=17, CTL=17, LCTRL=162, LCONTROL=162, RCTRL=163, RCONTROL=163,
-    ALT=18, MENU=18, LALT=164, LMENU=164, RALT=165, RMENU=165,
-    PAUSE=19, BREAK=19,
-    CAPS=20, CAPSLOCK=20, CAPITAL=20,
-    ESC=27, ESCAPE=27,
-    SPACE=32, SPC=32, SPACEBAR=32,
-    PGUP=33, PAGEUP=33, PRIOR=33,
-    PGDN=34, PAGEDOWN=34, NEXT=34,
-    END=35, HOME=36,
-    LEFT=37, UP=38, RIGHT=39, DOWN=40,
-    SELECT=41, PRINT=44, PRINTSCREEN=44, PRTSC=44, SYSRQ=44, SNAPSHOT=44,
-    INSERT=45, INS=45, DELETE=46, DEL=46, HELP=47,
-    LWIN=91, WIN=91, RWIN=92, APPS=93, MENUKEY=93, CONTEXT=93,
-    ["NUM*"]=106, ["NUMPAD*"]=106, MULTIPLY=106, NUMMUL=106, ["*"]=106,
-    ["NUM+"]=107, ["NUMPAD+"]=107, ADD=107, NUMADD=107, NUMPLUS=107,
-    NUMENTER=108, NUMSEP=108, SEPARATOR=108,
-    ["NUM-"]=109, ["NUMPAD-"]=109, SUBTRACT=109, NUMSUB=109, NUMMINUS=109,
-    ["NUM."]=110, ["NUMPAD."]=110, DECIMAL=110, NUMDEC=110, NUMDOT=110, NUMDEL=110,
-    ["NUM/"]=111, ["NUMPAD/"]=111, DIVIDE=111, NUMDIV=111,
-    NUMLOCK=144, NUMLK=144, SCROLL=145, SCROLLLOCK=145, SCRLK=145,
-    MUTE=173, VOLDOWN=174, VOLUP=175, NEXTTRACK=176, PREVTRACK=177, STOPMEDIA=178, PLAYPAUSE=179,
-    [";"]=186, [":"]=186, SEMICOLON=186, COLON=186, OEM1=186,
-    ["="]=187, ["+"]=187, EQUAL=187, EQUALS=187, PLUS=187, OEMPLUS=187,
-    [","]=188, ["<"]=188, COMMA=188, OEMCOMMA=188,
-    ["-"]=189, ["_"]=189, MINUS=189, DASH=189, HYPHEN=189, OEMMINUS=189,
-    ["."]=190, [">"]=190, DOT=190, PERIOD=190, OEMPERIOD=190,
-    ["/"]=191, ["?"]=191, SLASH=191, QUESTION=191, OEM2=191,
-    ["~"]=192, ["`"]=192, TILDE=192, GRAVE=192, OEM3=192,
-    ["["]=219, ["{"]=219, LBRACKET=219, OPENBRACKET=219, OEM4=219,
-    ["\\"]=220, ["|"]=220, BACKSLASH=220, PIPE=220, OEM5=220,
-    ["]"]=221, ["}"]=221, RBRACKET=221, CLOSEBRACKET=221, OEM6=221,
-    ["'"]=222, ["\""]=222, QUOTE=222, APOSTROPHE=222, OEM7=222,
-    OEM8=223, OEM102=226, OEM_102=226,
-    WHEELDOWN=253, MWHEELDOWN=253, WD=253,
-    WHEELUP=254, MWHEELUP=254, WU=254,
-}
-local canonicalName = {
-    [1]="MOUSE1", [2]="MOUSE2", [3]="CANCEL", [4]="MOUSE3", [5]="MOUSE4", [6]="MOUSE5",
-    [8]="BACKSPACE", [9]="TAB", [12]="CLEAR", [13]="ENTER", [16]="SHIFT", [17]="CTRL", [18]="ALT",
-    [19]="PAUSE", [20]="CAPSLOCK", [27]="ESC", [32]="SPACE", [33]="PGUP", [34]="PGDN",
-    [35]="END", [36]="HOME", [37]="LEFT", [38]="UP", [39]="RIGHT", [40]="DOWN",
-    [44]="PRINT", [45]="INSERT", [46]="DELETE", [91]="LWIN", [92]="RWIN", [93]="APPS",
-    [106]="NUM*", [107]="NUM+", [108]="NUMENTER", [109]="NUM-", [110]="NUM.", [111]="NUM/",
-    [144]="NUMLOCK", [145]="SCROLL", [160]="LSHIFT", [161]="RSHIFT", [162]="LCTRL", [163]="RCTRL",
-    [164]="LALT", [165]="RALT", [173]="MUTE", [174]="VOLDOWN", [175]="VOLUP",
-    [176]="NEXTTRACK", [177]="PREVTRACK", [178]="STOPMEDIA", [179]="PLAYPAUSE",
-    [186]=";", [187]="=", [188]=",", [189]="-", [190]=".", [191]="/", [192]="~",
-    [219]="[", [220]="\\", [221]="]", [222]="'", [226]="OEM102", [253]="WHEELDOWN", [254]="WHEELUP",
-}
-for i=48,57 do local ch=string.char(i); names[ch]=i; canonicalName[i]=ch end
-for i=65,90 do local ch=string.char(i); names[ch]=i; canonicalName[i]=ch end
-for i=0,9 do
-    local vk = 96 + i
-    local k = "NUM"..i
-    names[k]=vk; names["NUMPAD"..i]=vk; names["NP"..i]=vk
-    canonicalName[vk]=k
-end
-for i=1,24 do local k="F"..i; names[k]=111+i; canonicalName[111+i]=k end
-for i=1,254 do
-    local vkKey = "VK"..i
-    if not names[vkKey] then names[vkKey]=i end
-    if not names["VK_"..i] then names["VK_"..i]=i end
-    local hexKey = string.format("0X%02X", i)
-    if not names[hexKey] then names[hexKey]=i end
-    if not canonicalName[i] then canonicalName[i]=vkKey end
-end
-local modTokens = {
-    CTRL = MOD_CTRL, CONTROL = MOD_CTRL, CTL = MOD_CTRL, LCTRL = MOD_CTRL, RCTRL = MOD_CTRL, LCONTROL = MOD_CTRL, RCONTROL = MOD_CTRL, C = MOD_CTRL,
-    SHIFT = MOD_SHIFT, SHF = MOD_SHIFT, LSHIFT = MOD_SHIFT, RSHIFT = MOD_SHIFT, S = MOD_SHIFT,
-    ALT = MOD_ALT, MENU = MOD_ALT, LALT = MOD_ALT, RALT = MOD_ALT, LMENU = MOD_ALT, RMENU = MOD_ALT, A = MOD_ALT,
-    CS = MOD_CTRL + MOD_SHIFT, SC = MOD_CTRL + MOD_SHIFT,
-    CA = MOD_CTRL + MOD_ALT, AC = MOD_CTRL + MOD_ALT,
-    AS = MOD_ALT + MOD_SHIFT, SA = MOD_ALT + MOD_SHIFT,
-    CAS = MOD_CTRL + MOD_ALT + MOD_SHIFT, CSA = MOD_CTRL + MOD_ALT + MOD_SHIFT,
-    ACS = MOD_CTRL + MOD_ALT + MOD_SHIFT, ASC = MOD_CTRL + MOD_ALT + MOD_SHIFT,
-    SCA = MOD_CTRL + MOD_ALT + MOD_SHIFT, SAC = MOD_CTRL + MOD_ALT + MOD_SHIFT,
-}
-local function FormatKeyCode(code)
-    code = tonumber(code) or 0
-    if code <= 0 then return "" end
-    local vk = code % 256
-    if vk <= 0 or vk > 254 then return "" end
-    local flags = math.floor(code / 256)
-    local hasShift = (flags % 2) == 1
-    local hasCtrl = (math.floor(flags / 2) % 2) == 1
-    local hasAlt = (math.floor(flags / 4) % 2) == 1
-    local base = canonicalName[vk] or ("VK"..vk)
-    return (hasCtrl and "CTRL+" or "") .. (hasAlt and "ALT+" or "") .. (hasShift and "SHIFT+" or "") .. base
-end
-local function NormalizeKeyToken(token)
-    token = string.upper(string.match(tostring(token or ""), "^%s*(.-)%s*$"))
-    if names[token] then return token end
-    local fnum = tonumber(string.match(token, "^F[N]?%s*[+%-%s]+%s*(%d+)$") or string.match(token, "^FN(%d+)$"))
-    if fnum and fnum >= 1 and fnum <= 24 then
-        return "F" .. fnum
-    end
-    local nnum = tonumber(string.match(token, "^NUM[PAD]*%s*[+%-%s]+%s*(%d)$") or string.match(token, "^NP%s*[+%-%s]+%s*(%d)$"))
-    if nnum and nnum >= 0 and nnum <= 9 then
-        return "NUM" .. nnum
-    end
-    if not string.find(token, "[+%-%s]") then
-        local tailF = string.match(token, "^.+(F%d+)$")
-        if tailF and names[tailF] then
-            return tailF
-        end
-    end
-    return token
-end
-local function ParseKeySpec(raw)
-    local s = string.upper(string.match(tostring(raw or ""), "^%s*(.-)%s*$"))
-    if s == "" then return 0, "" end
-    local norm = NormalizeKeyToken(s)
-    if names[norm] then
-        local vk = names[norm]
-        return vk, canonicalName[vk] or norm
-    end
-    local rest = s
-    local hasShift, hasCtrl, hasAlt = false, false, false
-    for _ = 1, 4 do
-        local prefix, rem = string.match(rest, "^([A-Z]+)%s*[+%-%s]%s*(.+)$")
-        local mod = prefix and modTokens[prefix]
-        if not mod or not rem or rem == "" then break end
-        if (mod % 512) >= 256 then hasShift = true end
-        if (mod % 1024) >= 512 then hasCtrl = true end
-        if mod >= 1024 then hasAlt = true end
-        rest = NormalizeKeyToken(rem)
-        if names[rest] then break end
-    end
-    rest = NormalizeKeyToken(rest)
-    local vk = names[rest]
-    if not vk then return nil end
-    if (vk == 16 or vk == 160 or vk == 161) then hasShift = false end
-    if (vk == 17 or vk == 162 or vk == 163) then hasCtrl = false end
-    if (vk == 18 or vk == 164 or vk == 165) then hasAlt = false end
-    local code = vk + (hasShift and MOD_SHIFT or 0) + (hasCtrl and MOD_CTRL or 0) + (hasAlt and MOD_ALT or 0)
-    return code, FormatKeyCode(code)
-end
-hold.ParseKeySpec = ParseKeySpec
-hold.FormatKeyCode = FormatKeyCode
-local old = Read(controlFile)
-if old and old.version == 2 then
-    runId = tonumber(old.run_id) or 0
-    if old.interval_ms and type(old.interval_ms) == "number" then
-        interval_ms = math.max(20, math.min(1000, math.floor(old.interval_ms)))
-    end
-    for i=1,4 do
-        keys[i] = FormatKeyCode(old["key_"..i])
-    end
-end
-local pos=Read(uiFile)
-if pos and type(pos.x)=="number" and type(pos.y)=="number"
-    and math.abs(pos.x)<10000 and math.abs(pos.y)<10000 then
-    uiX,uiY,mini=pos.x,pos.y,pos.mini==true
-    if pos.interval_ms and type(pos.interval_ms) == "number" then
-        interval_ms = math.max(20, math.min(1000, math.floor(pos.interval_ms)))
-    end
-    if pos.ground_mode and (pos.ground_mode == "target" or pos.ground_mode == "mouse" or pos.ground_mode == "manual") then
-        groundMode = pos.ground_mode
-    end
-end
-xMacro.GroundTargetMode = groundMode
-
-local function Item(name) return frame and frame:Lookup("",name) end
-local function Child(name) return frame and frame:Lookup(name) end
-local function Text(name,text)
-    local item=Item(name)
-    if item then item:SetText(text) end
-end
-local function ButtonText(name,text)
-    local button=Child(name)
-    local handle=button and button:Lookup("","")
-    local label=handle and handle:Lookup("Text_"..name)
-    if label then label:SetText(text) end
-end
-local function Online() return Now()-seenAt<2000 end
-local function Write(want, values, newRun)
-    if not SaveLUAData then notice="Client thieu SaveLUAData."; return false end
-    if newRun == nil then newRun = want and not enabled end
-    local nextRunId = runId + (newRun and 1 or 0)
-    local data={version=2,enabled=want,interval_ms=interval_ms,run_id=nextRunId}
-    for i=1,4 do data["key_"..i]=values[i] or 0 end
-    local ok,result=pcall(SaveLUAData,controlFile,data)
-    if not ok or result==false then notice="Loi luu lenh. Kiem tra quyen ghi."; return false end
-    enabled,runId=want,data.run_id
-    return true
-end
-local function CurrentValues()
-    local values, used, count={},{},0
-    for i=1,4 do
-        local edit=Child("Edit_"..i)
-        local text=(edit and edit:GetText()) or keys[i]
-        local vk, label = ParseKeySpec(text)
-        if not vk then return nil,"Phim "..i.." khong hop le." end
-        if vk~=0 and used[vk] then return nil,"Khong gan trung phim." end
-        if vk~=0 then used[vk]=true;count=count+1 end
-        values[i]=vk;keys[i]=label
-        if edit and edit:GetText() ~= label then edit:SetText(label) end
-    end
-    if count==0 then return nil,"Hay gan it nhat 1 phim." end
-    return values
-end
-function hold.SavePosition()
-    if not frame then return false end
-    uiX,uiY=frame:GetRelPos()
-    if SaveLUAData then
-        local ok,result=pcall(SaveLUAData,uiFile,{
-            x=uiX,
-            y=uiY,
-            mini=mini,
-            interval_ms=interval_ms,
-            ground_mode=groundMode,
-        })
-        return ok and result~=false
-    end
-    return false
-end
-function hold.SetInterval(val)
-    val = tonumber(val)
-    if not val then return end
-    val = math.floor(val)
-    if val < 20 then val = 20 end
-    if val > 1000 then val = 1000 end
-    interval_ms = val
-    local edit = Child("Edit_Speed")
-    if edit then edit:SetText(tostring(interval_ms)) end
-    hold.SavePosition()
-    if enabled then
-        local values = CurrentValues()
-        if not values then
-            values = {}
-            for i = 1, 4 do values[i] = (ParseKeySpec(keys[i])) or 0 end
-        end
-        Write(true, values)
-    else
-        local values = {}
-        for i = 1, 4 do
-            local editKey = Child("Edit_"..i)
-            local txt = (editKey and editKey:GetText()) or keys[i]
-            values[i] = (ParseKeySpec(txt)) or 0
-        end
-        Write(false, values)
-    end
-    hold.UpdateHUD()
-end
-function hold.SetGroundMode(mode)
-    if mode ~= "target" and mode ~= "mouse" and mode ~= "manual" then return end
-    groundMode = mode
-    xMacro.GroundTargetMode = mode
-    if SyncAIOTLHelperBachTuc then
-        pcall(SyncAIOTLHelperBachTuc)
-    elseif _G.SyncAIOTLHelperBachTuc then
-        pcall(_G.SyncAIOTLHelperBachTuc)
-    end
-    hold.SavePosition()
-    hold.UpdateHUD()
-    if OutputMessage then
-        local names = {
-            target = "Muc tieu (Tu dong danh vao Boss)",
-            mouse = "Theo chuot (Dat tai vi tri con tro chuot)",
-            manual = "Chon vung (Mac dinh game / Lam nhiem vu)",
-        }
-        pcall(OutputMessage, "MSG_SYS", "[xMacro] Che do cast vung: " .. (names[mode] or mode) .. "\n")
-    end
-end
-function hold.SetEnabled(want)
-    local values,err=CurrentValues()
-    if want and not values then notice=err
-    elseif want and not Online() then notice="Helper OFFLINE: mo start_xmacro.bat."
-    else
-        if not values then
-            values={}
-            for i=1,4 do values[i]=(ParseKeySpec(keys[i])) or 0 end
-        end
-        if Write(want,values) then notice=want and "Da gui lenh. Dang cho helper..." or "Da gui lenh DUNG." end
-    end
-    hold.UpdateHUD()
-    return enabled==want
-end
-function hold.Start()
-    -- Holding the Start hotkey must not restart the run on keyboard repeat.
-    if enabled then return true end
-    return hold.SetEnabled(true)
-end
-function hold.Stop() return hold.SetEnabled(false) end
-function hold.Toggle() return hold.SetEnabled(not enabled) end
--- One toggle per physical press; OS key repeat must not flip the state again.
-local toggleKeyDown = false
-if Hotkey and Hotkey.AddBinding then
-    pcall(Hotkey.AddBinding, "XMACRO_KEY_SPAM_TOGGLE", "xMacro: Key Spam - Bat/Tat", "xMacro - Key Spam BAT/TAT",
-        function()
-            if toggleKeyDown then return end
-            toggleKeyDown = true
-            return hold.Toggle()
-        end,
-        function() toggleKeyDown = false end)
-end
-function hold.UpdateHUD()
-    if not frame then return end
-    local live=Online()
-    local label="DUNG"
-    if enabled then
-        label="CHO HELPER"
-        if live and status.run_id==runId then
-            if status.state==2 then label="DANG SPAM"
-            elseif status.state==1 then label="CHO GAME"
-            elseif status.state==3 then label="LOI - DUNG/BAT LAI"
-            elseif status.state==5 then label="GAME THU NHO"
-            elseif status.state==6 then label="GUI PHIM NEN"
-            elseif status.state==7 then label="CHO DOI CUA SO" end
-        end
-    end
-    Text("Text_Title","xMacro - Key Spam | Keo")
-    Text("Text_Status",label.." | "..interval_ms.." ms")
-    Text("Text_Helper",live and "Helper: ONLINE" or "Helper: OFFLINE - mo launcher")
-    Text("Text_Notice",notice)
-    Text("Text_Help","Moi phim & to hop: ALT+1, CTRL+Q, SHIFT+F1, -, =...")
-    Text("Text_Background","Alt+Tab: de game o che do cua so.")
-    Text("Text_Speed","Toc do:")
-    ButtonText("Btn_On","BAT DAU")
-    ButtonText("Btn_Off","DUNG")
-    ButtonText("Btn_Mini",mini and "+" or "-")
-    ButtonText("Btn_SpeedSub","-")
-    ButtonText("Btn_SpeedAdd","+")
-    ButtonText("Btn_Spd30","30")
-    ButtonText("Btn_Spd50","50")
-    ButtonText("Btn_Spd100","100")
-
-    Text("Text_GroundMode","Vung:")
-    ButtonText("Btn_ModeTarget", groundMode == "target" and "[M.Tieu]" or "Muc tieu")
-    ButtonText("Btn_ModeMouse", groundMode == "mouse" and "[Chuot]" or "Chuot")
-    ButtonText("Btn_ModeManual", groundMode == "manual" and "[Vung]" or "Chon vung")
-
-    for i=1,4 do
-        Text("Text_Key"..i,"Phim "..i)
-        local edit=Child("Edit_"..i)
-        if edit then edit:Enable(enabled and 0 or 1) end
-    end
-    local on,off=Child("Btn_On"),Child("Btn_Off")
-    if on then on:Enable(enabled and 0 or 1) end
-    -- Stop remains usable even when the helper disconnects.
-    if off then off:Enable(1) end
-    local h=mini and 76 or 360
-    frame:SetSize(320,h)
-    local bg=Item("Image_Background")
-    if bg and bg.SetSize then bg:SetSize(320,h) end
-    for _,name in ipairs({"Text_Helper","Text_Notice","Text_Help","Text_Background",
-        "Text_Key1","Text_Key2","Text_Key3","Text_Key4",
-        "Image_Edit1","Image_Edit2","Image_Edit3","Image_Edit4",
-        "Text_Speed","Image_EditSpeed","Text_GroundMode"}) do
-        local item=Item(name)
-        if item then if mini then item:Hide() else item:Show() end end
-    end
-    for i=1,4 do
-        local edit=Child("Edit_"..i)
-        if edit then if mini then edit:Hide() else edit:Show() end end
-    end
-    for _,name in ipairs({"Edit_Speed","Btn_SpeedSub","Btn_SpeedAdd","Btn_Spd30","Btn_Spd50","Btn_Spd100",
-        "Btn_ModeTarget","Btn_ModeMouse","Btn_ModeManual"}) do
-        local wnd=Child(name)
-        if wnd then if mini then wnd:Hide() else wnd:Show() end end
-    end
-    if mini then on:Hide(); off:SetRelPos(222,39);off:SetSize(86,28)
-    else on:Show();off:SetRelPos(166,260);off:SetSize(142,30) end
-end
-function hold.ToggleMini()
-    mini=not mini
-    hold.UpdateHUD()
-    hold.SavePosition()
-end
-local function Mouse()
-    if Cursor and Cursor.GetPos then
-        local ok,x,y=pcall(Cursor.GetPos)
-        if ok and type(x)=="number" and type(y)=="number" then return x,y end
-        ok,x,y=pcall(Cursor.GetPos,Cursor)
-        if ok and type(x)=="number" and type(y)=="number" then return x,y end
-    end
-    for _,name in ipairs({"GetMessagePos","GetMousePos"}) do
-        if Station and Station[name] then
-            local ok,x,y=pcall(Station[name],Station)
-            if ok and type(x)=="number" and type(y)=="number" then return x,y end
-        end
-    end
-end
-function hold.EndDrag()
-    if dragging then dragging=nil;hold.SavePosition() end
-end
-function hold.BeginDrag()
-    local x,y=Mouse()
-    if not frame or not x then return end
-    local ax,ay=frame:GetAbsPos()
-    if x<ax or x>ax+276 or y<ay or y>ay+34 then return end
-    local fx,fy=frame:GetRelPos()
-    dragging={x=x,y=y,fx=fx,fy=fy}
-end
-function hold.DragTick()
-    if not dragging or not frame then return end
-    local fn=Station and (Station.IsLButtonPressed or Station.IsLButtonDown)
-    if fn then
-        local ok,down=pcall(fn,Station)
-        if ok and down==false then hold.EndDrag();return end
-    end
-    local x,y=Mouse()
-    if x then
-        frame:SetRelPos(dragging.fx+x-dragging.x,dragging.fy+y-dragging.y)
-        if frame.CorrectPos then frame:CorrectPos() end
-    end
-end
-function hold.EnsureHUD()
-    if not (Wnd and Wnd.OpenWindow) then return false end
-    if GetClientPlayer and not GetClientPlayer() then return false end
-    local current=Station and Station.Lookup and Station.Lookup("Normal/XMacroHoldKeyHUD")
-    if frame and current==frame then return true end
-    if current and Wnd.CloseWindow then
-        pcall(Wnd.CloseWindow,current)
-        current=nil
-    end
-    frame=current or Wnd.OpenWindow("interface/xMacro/HoldKey.ini","XMacroHoldKeyHUD")
-    if not frame then return false end
-    frame:SetRelPos(uiX,uiY)
-    if frame.SetDummyWnd then frame:SetDummyWnd(false) end
-    if frame.EnableDrag then frame:EnableDrag(true) end
-    if frame.SetDragArea then
-        pcall(frame.SetDragArea,frame,0,0,276,34)
-        pcall(frame.SetDragArea,frame,276,34)
-    end
-    local on,off,small=Child("Btn_On"),Child("Btn_Off"),Child("Btn_Mini")
-    if not on or not off or not small then frame=nil;return false end
-    on.OnLButtonClick=function() hold.Start() end
-    off.OnLButtonClick=function() hold.Stop() end
-    small.OnLButtonClick=hold.ToggleMini
-    for i=1,4 do
-        local edit=Child("Edit_"..i)
-        if not edit then frame=nil;return false end
-        if edit.SetLimit then pcall(edit.SetLimit, edit, 32) end
-        if edit.SetMaxLen then pcall(edit.SetMaxLen, edit, 32) end
-        edit:SetText(keys[i])
-        local idx = i
-        local capturedLabel, capturedAt = nil, -1000
-        local function CaptureKey(isIgnoreHook)
-            if not (Station and Station.GetMessageKey) then return 0 end
-            local ok, vk = pcall(Station.GetMessageKey)
-            vk = (ok and tonumber(vk)) or 0
-            if vk <= 0 or vk > 254 then return 0 end
-            if vk == 16 or vk == 17 or vk == 18 or (vk >= 160 and vk <= 165) then
-                return 0
-            end
-            local hasShift, hasCtrl, hasAlt = false, false, false
-            if Hotkey and Hotkey.IsKeyDown then
-                local okS, s = pcall(Hotkey.IsKeyDown, 16)
-                local okC, c = pcall(Hotkey.IsKeyDown, 17)
-                local okA, a = pcall(Hotkey.IsKeyDown, 18)
-                hasShift = okS and (s == true or s == 1)
-                hasCtrl = okC and (c == true or c == 1)
-                hasAlt = okA and (a == true or a == 1)
-            end
-            if not hasShift and not hasCtrl and not hasAlt then
-                if vk == 8 or vk == 46 or vk == 37 or vk == 39 then
-                    return 0
-                end
-            end
-            local isNavOrClip = (vk >= 33 and vk <= 40) or vk == 45 or (hasCtrl and (vk == 65 or vk == 67 or vk == 86 or vk == 88))
-            if isIgnoreHook and not isNavOrClip then
-                return 0
-            end
-            local isFunctionKey = (vk >= 112 and vk <= 135)
-            local isSpecialKey = (vk == 9 or vk == 13 or vk == 19 or vk == 20 or vk == 27 or (vk >= 32 and vk <= 45) or (vk >= 91 and vk <= 93) or vk == 144 or vk == 145)
-            if isFunctionKey or isSpecialKey or hasCtrl or hasAlt or hasShift then
-                local code = vk + (hasShift and MOD_SHIFT or 0) + (hasCtrl and MOD_CTRL or 0) + (hasAlt and MOD_ALT or 0)
-                local label = FormatKeyCode(code)
-                if label ~= "" then
-                    capturedLabel = label
-                    capturedAt = Now()
-                    keys[idx] = label
-                    edit:SetText(label)
-                    return 1
-                end
-            end
-            return 0
-        end
-        edit.OnIgnoreKeyDown = function() return CaptureKey(true) end
-        edit.OnEditSpecialKeyDown = function() return CaptureKey(false) end
-        edit.OnSetFocus = function()
-            if edit.SelectAll then pcall(edit.SelectAll, edit) end
-        end
-        edit.OnEditChanged = function()
-            if capturedLabel and (Now() - capturedAt) <= 80 then
-                if edit:GetText() ~= capturedLabel then
-                    edit:SetText(capturedLabel)
-                end
-            end
-        end
-        edit.OnKillFocus = function()
-            local code, label = ParseKeySpec(edit:GetText())
-            if code and code > 0 and label and edit:GetText() ~= label then
-                keys[idx] = label
-                edit:SetText(label)
-            end
-        end
-    end
-    local editSpeed=Child("Edit_Speed")
-    if editSpeed then
-        editSpeed:SetText(tostring(interval_ms))
-        editSpeed.OnKillFocus=function()
-            local text=editSpeed:GetText()
-            local num=tonumber(text)
-            if num then
-                hold.SetInterval(num)
-            else
-                editSpeed:SetText(tostring(interval_ms))
-            end
-        end
-        editSpeed.OnEditSpecialKeyDown=function()
-            local text=editSpeed:GetText()
-            local num=tonumber(text)
-            if num then hold.SetInterval(num) end
-        end
-    end
-    local btnSub=Child("Btn_SpeedSub")
-    if btnSub then btnSub.OnLButtonClick=function() hold.SetInterval(interval_ms-10) end end
-    local btnAdd=Child("Btn_SpeedAdd")
-    if btnAdd then btnAdd.OnLButtonClick=function() hold.SetInterval(interval_ms+10) end end
-    local spd30=Child("Btn_Spd30")
-    if spd30 then spd30.OnLButtonClick=function() hold.SetInterval(30) end end
-    local spd50=Child("Btn_Spd50")
-    if spd50 then spd50.OnLButtonClick=function() hold.SetInterval(50) end end
-    local spd100=Child("Btn_Spd100")
-    if spd100 then spd100.OnLButtonClick=function() hold.SetInterval(100) end end
-
-    local btnTar=Child("Btn_ModeTarget")
-    if btnTar then btnTar.OnLButtonClick=function() hold.SetGroundMode("target") end end
-    local btnMouse=Child("Btn_ModeMouse")
-    if btnMouse then btnMouse.OnLButtonClick=function() hold.SetGroundMode("mouse") end end
-    local btnManual=Child("Btn_ModeManual")
-    if btnManual then btnManual.OnLButtonClick=function() hold.SetGroundMode("manual") end end
-
-    for _,wnd in ipairs({frame,Child("Drag_Title")}) do
-        wnd.OnLButtonDown=hold.BeginDrag
-        wnd.OnLButtonUp=hold.EndDrag
-        wnd.OnMouseMove=hold.DragTick
-        wnd.OnFrameDrag=hold.DragTick
-        wnd.OnFrameDragEnd=function() dragging=nil;hold.SavePosition() end
-    end
-    frame:Show()
-    hold.UpdateHUD()
-    return true
-end
-function hold.Tick()
-    hold.DragTick()
-    local now=Now()
-    if now<nextPoll then return end
-    nextPoll=now+250
-    if now>=nextDiagnostic and SaveLUAData and xMacro.VanHoaDiagnostics then
-        nextDiagnostic=now+1000
-        pcall(SaveLUAData,"interface\\xMacro\\vanhoa_status.jx3dat",xMacro.VanHoaDiagnostics)
-    end
-    local data=Read(statusFile)
-    if data and type(data.seq)=="number" and type(data.pid)=="number" then
-        if lastPid==data.pid and lastSeq~=nil and lastSeq~=data.seq then seenAt=now end
-        if lastPid~=data.pid then seenAt=-10000 end
-        lastSeq,lastPid,status=data.seq,data.pid,data
-    end
-    local ok, result=pcall(hold.EnsureHUD)
-    if not ok and not hold.uiError then
-        hold.uiError=tostring(result)
-        if OutputMessage then
-            pcall(OutputMessage,"MSG_SYS","[xMacro Key Spam] UI_ERROR: "..hold.uiError.."\n")
-        end
-    elseif ok and result then
-        hold.uiError=nil
-        hold.UpdateHUD()
-    end
-end
--- Breathe already runs on the addon's existing frame; render callbacks vary by client.
-if not xMacro._HoldBreatheInstalled then
-    xMacro._HoldOriginalBreathe=xMacro.OnFrameBreathe
-    xMacro._HoldBreatheInstalled=true
-end
-function xMacro.OnFrameBreathe(...)
-    if xMacro._HoldOriginalBreathe then xMacro._HoldOriginalBreathe(...) end
-    hold.Tick()
-end
-if RegisterEvent then
-    for _,event in ipairs({"PLAYER_ENTER_GAME","PLAYER_ENTER_SCENE","LOADING_END","RENDER_FRAME_UPDATE"}) do
-        pcall(RegisterEvent,event,hold.Tick)
-    end
-end
--- Reload always stops the old run; saved bindings are preserved.
-local initial={}
-for i=1,4 do initial[i]=(ParseKeySpec(keys[i])) or 0 end
-Write(false,initial)
-end
-local ok, result = pcall(InitializeModule)
-runtimeStatus.modules["Features/KeySpam.lua"] = ok
-if not ok then
-    runtimeStatus.errors["Features/KeySpam.lua"] = tostring(result)
-    ReportStartup("LOAD_ERROR Features/KeySpam.lua: " .. tostring(result))
-end
-end
--- END Features/KeySpam.lua
 
 for _, loaded in pairs(runtimeStatus.modules) do
     if not loaded then
@@ -8317,7 +7723,4 @@ for _, loaded in pairs(runtimeStatus.modules) do
 end
 runtimeStatus.ready = true
 ReportStartup("MODULES_READY; use /script xMacro.Run()")
-if xMacro.HoldKey and xMacro.HoldKey.uiError then
-    ReportStartup("UI_ERROR: " .. xMacro.HoldKey.uiError)
-end
 end

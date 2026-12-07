@@ -22,6 +22,6 @@ Mở thư mục [Schools](Schools) để tìm mã theo môn phái. Mỗi file tr
 
 ## Chuỗi nạp trong game
 
-Client đọc `info.ini` và tự nạp theo `loadOrder` đã sinh. `XM05_VanHoa.lua` chỉ chứa Vạn Hoa, `XM06_NguDoc.lua` chỉ chứa Ngũ Độc, các phái khác có file riêng từ `XM07` đến `XM13`. Sau đó `XM14_Dispatch.lua` chọn profile và `XM15_KeySpam.lua` khởi tạo bảng điều khiển helper.
+Client đọc `info.ini` và tự nạp theo `loadOrder` đã sinh. `XM05_VanHoa.lua` chứa Vạn Hoa, `XM06_NguDoc.lua` chứa Ngũ Độc, các phái khác có file riêng từ `XM07` đến `XM13`. `XM14_Dispatch.lua` chọn profile và hoàn tất khởi tạo. Dùng Spam Phím của AIO Macro để lặp phím.
 
-[Manifest](manifest.json) phân biệt `sourcePath` là mã để sửa và `path` là file Native cho game. Layout `ordered-v2` đi theo cả bộ addon. Người chơi giải nén [ZIP addon](releases/xMacro-v80-HCNC-0.9.7-addon.zip) vào thư mục game rồi mở launcher gốc. Python chỉ dùng khi bảo trì và build.
+[Manifest](manifest.json) phân biệt `sourcePath` là mã để sửa và `path` là file Native cho game. Người chơi giải nén [ZIP addon](releases/xMacro-v80-HCNC-0.9.7-addon.zip) vào thư mục game rồi mở `Launch-xMacro.bat`. Batch gọi `interface/xMacro/start_xmacro.bat` để đồng bộ GitHub trước khi mở launcher. Chạy `start_xmacro.bat -Watch` nếu muốn nhận yêu cầu cập nhật GitHub từ trong game. Dùng `python tools/repack_release.py` để đóng gói bản phát hành.

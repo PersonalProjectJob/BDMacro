@@ -165,7 +165,7 @@ function xMacro.Schools.BuildCombatHelpers(deps)
         return math.max(0, (b.nEndFrame - nCurFrame) / 16.0)
     end
 
-    local function SendSkill(me, dwSkillID, szLabel, bUsePendant)
+    local function SendSkill(me, dwSkillID, _, bUsePendant)
         local nCurFrame = (GetLogicFrameCount and GetLogicFrameCount()) or 0
         if tSkillCastFrame then
             tSkillCastFrame[dwSkillID] = nCurFrame
@@ -224,9 +224,6 @@ function xMacro.Schools.BuildCombatHelpers(deps)
                     end
                 end
             end
-        end
-        if XMCore_Sys and szLabel then
-            XMCore_Sys("[xMacro] -> " .. tostring(szLabel))
         end
         return true
     end

@@ -232,10 +232,6 @@ local function IsChannelingNgungThan(me)
 	if not me then return false end
 	local okOT, nOT = pcall(function() return me.GetOTActionState() end)
 	if not okOT or tonumber(nOT or 0) ~= 2 then
-		if me.GetSkillPrepareState then
-			local ok, preparing, id = pcall(function() return me.GetSkillPrepareState() end)
-			if ok and preparing and tonumber(id) == 300 then return true end
-		end
 		dwCurrentChannelSkillID = 0
 		return false
 	end
@@ -562,6 +558,7 @@ local function GetPlayerSkillInfo(szName)
 		["Phá Thương Khung"]=359, ["Pha Thuong Khung"]=359, ["pha thuong khung"]=359, ["破苍穹"]=359,
 		["Hóa Tam Thanh"]=357, ["Hoa Tam Thanh"]=357, ["hoa tam thanh"]=357, ["化三清"]=357,
 		["Xung Âm Dương"]=360, ["Xung Am Duong"]=360, ["xung am duong"]=360, ["冲阴阳"]=360,
+		["Bão Nguyên Thủ Khuyết"]=302, ["Bao Nguyen Thu Khuyet"]=302, ["Bão Nguyên Quy Nhất"]=302, ["Bao Nguyen Quy Nhat"]=302, ["Bão Nguyên"]=302, ["Bao Nguyen"]=302, ["抱元守缺"]=302,
 		["Lưỡng Nghi Hóa Hình"]=301, ["Luong Nghi Hoa Hinh"]=301, ["luong nghi hoa hinh"]=301, ["两仪化形"]=301,
 		["Tứ Tượng Luân Hồi"]=367, ["Tu Tuong Luan Hoi"]=367, ["tu tuong luan hoi"]=367, ["四象轮回"]=367,
 		["Thái Cực Vô Cực"]=306, ["Thai Cuc Vo Cuc"]=306, ["thai cuc vo cuc"]=306, ["太极无极"]=306,
@@ -2063,6 +2060,7 @@ local tOptions = {
 		return szLastOTA ~= szVal
 	end,
 }
+local tReportedInvalidOptions = {}
 setmetatable(tOptions, {__index = function(t, k)
 	local function callback(...)
 		if k == "true" then
@@ -2078,7 +2076,10 @@ setmetatable(tOptions, {__index = function(t, k)
 				end
 				return t[k](...)
 			else
-				print("Tham số [" .. k .. "] sai!")
+				if not tReportedInvalidOptions[k] then
+					tReportedInvalidOptions[k] = true
+					print("Tham số [" .. k .. "] sai!")
+				end
 				return false
 			end
 		end
@@ -2086,14 +2087,6 @@ setmetatable(tOptions, {__index = function(t, k)
 	return callback
 end})
 
-
-local thaiHuFieldSkills = {[357] = true, [358] = true, [362] = true}
-local function IsThaiHu(me)
-	if me.dwForceID ~= 5 then return false end
-	local mount = me.GetKungfuMount and me.GetKungfuMount()
-	local id = type(mount) == "number" and mount or (mount and (mount.dwSkillID or mount.dwMountKungfuID))
-	return tonumber(id) == 10014
-end
 
 local function UITestCast(dwSkillID, dwLevel, index)
 	local me = (MeCache and MeCache.Get and MeCache:Get()) or GetClientPlayer()
@@ -2110,20 +2103,7 @@ local function UITestCast(dwSkillID, dwLevel, index)
 	local nStand = (MOVE_STATE and MOVE_STATE.ON_STAND) or 0
 	local bStanding = (me.nMoveState or nStand) == nStand
 
-	local thaiHu = IsThaiHu(me)
-	if thaiHu then
-		if dwSkillID == 300 and bProtectChannelSkill then
-			if nOTState ~= 0 then return false end
-			if me.GetSkillPrepareState and me.GetSkillPrepareState() then return false end
-		end
-		-- AIO TestCast: refresh the candidate's action box before reading readiness.
-		local box = tSkillBox[index]
-		if not box then return false end
-		box:SetObject(UI_OBJECT_SKILL, dwSkillID, dwLevel or 1)
-		UpdataSkillCDProgress(me, box)
-		return box:IsObjectEnable() and not box:IsObjectCoolDown()
-	end
-
+	-- Ngung Than Tu Khi (300): khong tin GCD nen co the cast ngay trong GCD khi qidian < 8 va dang dung yen
 	if dwSkillID == 300 then
 		if nOTState ~= 0 then
 			return false
@@ -2137,7 +2117,7 @@ local function UITestCast(dwSkillID, dwLevel, index)
 		if not bStanding then
 			return false
 		end
-		if not thaiHu and nNgungThanCooldownUntilFrame > 0 and nCurFrame < nNgungThanCooldownUntilFrame then
+		if nNgungThanCooldownUntilFrame > 0 and nCurFrame < nNgungThanCooldownUntilFrame then
 			return false
 		end
 		if tSkillCastFrame and tSkillCastFrame[300] then
@@ -2162,7 +2142,7 @@ local function UITestCast(dwSkillID, dwLevel, index)
 	if not bStanding then
 		if dwSkillID == 367 and not bVuTap then
 			return false
-		elseif dwSkillID == 359 or dwSkillID == 368 or (not thaiHu and thaiHuFieldSkills[dwSkillID]) then
+		elseif dwSkillID == 359 or dwSkillID == 357 or dwSkillID == 358 or dwSkillID == 362 or dwSkillID == 368 then
 			return false
 		end
 	end
@@ -2185,13 +2165,13 @@ local function UITestCast(dwSkillID, dwLevel, index)
 
 	-- 1. Kiem tra trang thai thi trien:
 	if not IsOTStuck(me) then
-		if nOTState == 1 and not IsChannelingNgungThan(me) then
+		if nOTState == 1 then
 			return false
 		elseif nOTState == 2 then
 			-- Dang dan dao (channel):
 			-- Neu dang dan dao Ngung Than Tu Khi (300) hoac khong bat bao ve channel:
 			-- Cho phep kiem tra CD/GCD thuc te cua skill (nhu Luong Nghi Hoa Hinh 301, Tu Tuong Luan Hoi 367) o buoc 3 & 4
-			local bIsNgungThan = IsChannelingNgungThan(me)
+			local bIsNgungThan = IsChannelingNgungThan(me) or (dwCurrentChannelSkillID == 300) or (me.dwForceID == 5 and dwCurrentChannelSkillID ~= 368)
 			if not bIsNgungThan and bProtectChannelSkill then
 				return false
 			end
@@ -2204,7 +2184,7 @@ local function UITestCast(dwSkillID, dwLevel, index)
 			end
 		end
 	end
-	if not thaiHu and not tOffGCDSkill[dwSkillID] and GetTime and nGlobalCastLockUntil > 0 and GetTime() < nGlobalCastLockUntil then
+	if not tOffGCDSkill[dwSkillID] and GetTime and nGlobalCastLockUntil > 0 and GetTime() < nGlobalCastLockUntil then
 		return false
 	end
 
@@ -2272,7 +2252,7 @@ local function UITestCast(dwSkillID, dwLevel, index)
 		if okU and bCan == false then
 			-- Neu dang van khi Ngung Than Tu Khi (300), client C++ co the tra ve false vi dang OTState channeling.
 			-- Cho phep vuot qua kiem tra nay de OnCastPlayerSkill ngat Ngung Than thi trien skill moi (nhu Luong Nghi Hoa Hinh).
-			local bIsChanNT = (dwSkillID ~= 300 and IsChannelingNgungThan(me))
+			local bIsChanNT = (nOTState == 2 and IsChannelingNgungThan(me) and dwSkillID ~= 300)
 			if not bIsChanNT then
 				return false
 			end
@@ -2380,11 +2360,9 @@ local function GetCurrentTargetObject()
 end
 _G.GetCurrentTargetObject = GetCurrentTargetObject
 
-tOptions["tcast"] = tOptions["tprepare"]
-
 local function ProcessCondition(szText)
 	if not szText then return end
-	szText = string.gsub(szText, "%s*&%s*", ",")
+	szText = string.gsub(szText, "%&", ",")
 	local function fnBracket(szText)
 		while string.find(szText, "%b()") do
 			szText = string.sub(szText:match("%b()"), 2, -2)
@@ -2456,6 +2434,7 @@ local _tXMacroOrig = {}
 local _tXMacroWrapped = {}
 
 -- Khi truong Thuan Duong tha vao muc tieu (Target): Sinh Thai Cuc & Toai Tinh Than
+-- Rieng Thai Hu Kiem Y (10014): Hoa Tam Thanh (357) cung tha vao muc tieu de kich no 3 khi truong.
 local tTargetQiFields = {
 	[358] = true,  -- Sinh Thai Cuc (生太极)
 	[362] = true,  -- Toai Tinh Than (碎星辰)
@@ -2465,11 +2444,28 @@ local tTargetQiFields = {
 	[4980] = true, -- Toai Tinh Than aura template ID
 }
 
-local function IsTargetQiField(qid)
-	return tTargetQiFields[qid] == true
+local tHoaTamThanhQiField = {
+	[357] = true,  -- Hoa Tam Thanh skill
+	[373] = true,  -- Hoa Tam Thanh buff
+	[3080] = true, -- Hoa Tam Thanh aura template
+}
+
+local function GetQiFieldKungfuID(me)
+	me = me or (GetClientPlayer and GetClientPlayer())
+	local mount = me and me.GetKungfuMount and me.GetKungfuMount()
+	if type(mount) == "table" or type(mount) == "userdata" then
+		local skillID = tonumber(mount.dwSkillID)
+		if skillID == 10014 or skillID == 10015 then return skillID end
+		return tonumber(mount.dwMountKungfuID) or skillID
+	end
+	return tonumber(mount)
 end
 
--- Danh sach toan bo cac Khi Truong Thuan Duong (tu dong tha duoi chan, tru Sinh Thai Cuc & Toai Tinh Than)
+local function IsTargetQiField(qid, kungfuID)
+	if kungfuID == 10015 then return false end
+	return tTargetQiFields[qid] or (kungfuID == 10014 and tHoaTamThanhQiField[qid])
+end
+
 local tThuanDuongQiFields = {
 	[357] = true,  -- Hoa Tam Thanh (Skill 357)
 	[358] = true,  -- Sinh Thai Cuc (Skill 358 - tha Target)
@@ -2496,6 +2492,15 @@ local tThuanDuongQiFields = {
 	[4982] = true, -- Tran Son Ha aura template
 }
 
+local nGroundSkillAtFeet
+local function GetGroundPlacementMode(skillID)
+	local id = tonumber(skillID)
+	if id and (id == nGroundSkillAtFeet or (tThuanDuongQiFields[id] and GetQiFieldKungfuID() == 10015)) then
+		return "self"
+	end
+	return (xMacro and xMacro.GroundTargetMode) or "target"
+end
+
 local tCombatGroundSkills = {
 	[2212] = true, [2492] = true, [2496] = true, [5764] = true, -- Bach Tuc (Doc Kinh)
 	[2232] = true, [2233] = true, [2235] = true,                 -- Diep Triet, Dinh Co, Tuy Vu (Ngu Doc)
@@ -2509,14 +2514,17 @@ local function GetSmartTargetXYZ(skillID)
 	if not me then return nil, nil, nil end
 
 	local nSkillID = tonumber(skillID) or _lastGroundSkillID
+	if nSkillID and nSkillID == nGroundSkillAtFeet then
+		return me.nX, me.nY, me.nZ
+	end
 
 	-- Neu la Khi Truong Thuan Duong:
-	-- Cac khi truong tu tha duoi chan, tru Sinh Thai Cuc, Toai Tinh Than tha vao muc tieu
+	-- Tử Hà Công đặt mọi khí trường dưới chân. Các tâm pháp khác theo quy tắc từng kỹ năng.
 	if nSkillID and tThuanDuongQiFields and tThuanDuongQiFields[nSkillID] then
-		if not IsTargetQiField(nSkillID) then
+		if not IsTargetQiField(nSkillID, GetQiFieldKungfuID(me)) then
 			-- Cac khi truong con lai (Pha Thuong Khung, Lang Thai Hu, Thon Nhat Nguyet, Tran Son Ha...):
 			-- Tu dong tha duoi chan nhan vat (Self)!
-			if me.nX and me.nY and me.nZ then
+			if GetQiFieldKungfuID(me) == 10015 or (me.nX and me.nY and me.nZ) then
 				return me.nX, me.nY, me.nZ
 			end
 		end
@@ -2584,6 +2592,7 @@ _G.GetMouseTargetXYZ = GetMouseTargetXYZ
 
 local function SyncAIOTLHelperBachTuc()
 	local mode = (xMacro and xMacro.GroundTargetMode) or "target"
+	local kungfuID = GetQiFieldKungfuID()
 	if AIO_TLHelper then
 		local tlMode = 3
 		if mode == "mouse" then
@@ -2597,7 +2606,9 @@ local function SyncAIOTLHelperBachTuc()
 			AIO_TLHelper.tTrapList[2496] = tlMode
 			AIO_TLHelper.tTrapList[5764] = tlMode
 			for qid, _ in pairs(tThuanDuongQiFields or {}) do
-				if IsTargetQiField(qid) then
+				if kungfuID == 10015 then
+					AIO_TLHelper.tTrapList[qid] = 1
+				elseif IsTargetQiField(qid, kungfuID) then
 					AIO_TLHelper.tTrapList[qid] = (mode == "mouse") and 2 or (mode == "manual" and 0 or 3)
 				else
 					AIO_TLHelper.tTrapList[qid] = (mode == "manual") and 0 or 1
@@ -2616,8 +2627,8 @@ local function SyncAIOTLHelperBachTuc()
 	end
 	if HM_Force and type(HM_Force.tSelfQC) == "table" then
 		for qid, _ in pairs(tThuanDuongQiFields or {}) do
-			if IsTargetQiField(qid) then
-				HM_Force.tSelfQC[qid] = false -- Sinh Thai Cuc, Toai Tinh Than tha vao Target
+			if IsTargetQiField(qid, kungfuID) then
+				HM_Force.tSelfQC[qid] = false -- Sinh Thai Cuc, Toai Tinh Than (va Hoa Tam Thanh khi Thai Hu) tha vao Target
 			else
 				HM_Force.tSelfQC[qid] = true  -- Cac khi truong con lai (Pha Thuong Khung, Lang Thai Hu...) tha duoi chan
 			end
@@ -2631,7 +2642,7 @@ local function PrepareGroundSkillOnTarget(dwSkillID)
 	if not nID or (not tCombatGroundSkills[nID] and not tGroundTargetSkill[nID] and nID ~= 2212) then
 		return
 	end
-	local mode = (xMacro and xMacro.GroundTargetMode) or "target"
+	local mode = GetGroundPlacementMode(nID)
 	SyncAIOTLHelperBachTuc()
 	if mode == "manual" then
 		_lastGroundSkillID = nil
@@ -2643,7 +2654,7 @@ local function PrepareGroundSkillOnTarget(dwSkillID)
 	_lastGroundSkillTime = now
 	if AIO_TLHelper and type(AIO_TLHelper.ForcePlace) == "function" then
 		local tlMode = (mode == "mouse") and 2 or 3
-		if tThuanDuongQiFields and tThuanDuongQiFields[nID] and not IsTargetQiField(nID) then
+		if mode == "self" or (tThuanDuongQiFields[nID] and not IsTargetQiField(nID, GetQiFieldKungfuID())) then
 			tlMode = 1 -- Mode 1 trong AIO_TLHelper la duoi chan (Self)
 		end
 		pcall(AIO_TLHelper.ForcePlace, nID, tlMode)
@@ -2652,7 +2663,7 @@ end
 _G.PrepareGroundSkillOnTarget = PrepareGroundSkillOnTarget
 
 local function DoSmartSelectPoint(dwSkillID)
-	local mode = (xMacro and xMacro.GroundTargetMode) or "target"
+	local mode = GetGroundPlacementMode(dwSkillID)
 	if mode == "manual" then return false end
 	local x, y, z
 	if mode == "mouse" then
@@ -2709,10 +2720,14 @@ local function GetCurrentGroundSkillID(...)
 	return nil
 end
 
+function xMacro.IsTuHaQiFieldSelection(...)
+    return GetGroundPlacementMode(GetCurrentGroundSkillID(...)) == "self"
+end
+
 local function MakeSelectPointInterceptor(origFn)
 	return function(fnCallback, ...)
-		local mode = (xMacro and xMacro.GroundTargetMode) or "target"
 		local skillID = GetCurrentGroundSkillID(...)
+		local mode = GetGroundPlacementMode(skillID)
 		-- TUYET DOI KHONG can thiep vao vat pham lam nhiem vu hoac thao tac chon vung ngoai ky nang!
 		if not skillID or mode == "manual" then
 			_lastGroundSkillID = nil
@@ -2766,17 +2781,13 @@ end
 
 local function MakeDoSelectPointInterceptor(origFn)
 	return function(x, y, z, ...)
-		local mode = (xMacro and xMacro.GroundTargetMode) or "target"
-		if mode ~= "manual" then
-			local skillID = GetCurrentGroundSkillID()
-			if skillID and tThuanDuongQiFields and tThuanDuongQiFields[skillID] then
-				if not IsTargetQiField(skillID) then
-					-- Day la khi truong dat duoi chan (Pha Thuong Khung, Lang Thai Hu, Thon Nhat Nguyet, Tran Son Ha...)
-					local me = (MeCache and MeCache.Get and MeCache:Get()) or (GetClientPlayer and GetClientPlayer())
-					if me and me.nX and me.nY and me.nZ then
-						x, y, z = me.nX, me.nY, me.nZ
-					end
-				end
+		local skillID = GetCurrentGroundSkillID()
+		local mode = GetGroundPlacementMode(skillID)
+		if mode == "self" or (mode ~= "manual" and skillID and tThuanDuongQiFields[skillID]
+			and not IsTargetQiField(skillID, GetQiFieldKungfuID())) then
+			local me = (MeCache and MeCache.Get and MeCache:Get()) or (GetClientPlayer and GetClientPlayer())
+			if me and me.nX and me.nY and me.nZ then
+				x, y, z = me.nX, me.nY, me.nZ
 			end
 		end
 		if origFn then
@@ -2797,8 +2808,8 @@ local function MakeSkillUseInterceptor(origFn)
 	end
 end
 
-local function HookUserSelectPoint()
-	SyncAIOTLHelperBachTuc()
+local function HookUserSelectPoint(skipSync)
+	if not skipSync then SyncAIOTLHelperBachTuc() end
 	local tSlots = {
 		{ tbl = UserSelect, name = "SelectPoint", key = "UserSelect.SelectPoint", maker = MakeSelectPointInterceptor },
 		{ tbl = UserSelect, name = "SelectArea", key = "UserSelect.SelectArea", maker = MakeSelectPointInterceptor },
@@ -2823,32 +2834,62 @@ local function HookUserSelectPoint()
 		end
 	end
 end
-HookUserSelectPoint()
+HookUserSelectPoint(true)
 
-local function XMCore_Sys(msg)
-    if OutputMessage then
-        OutputMessage("MSG_SYS", tostring(msg) .. "\n")
-    else
-        print(msg)
-    end
+local function CastGroundSkillAtFeet(me, skillID, level)
+	local place = AIO_Macro and AIO_Macro.CastGroundSkill
+	if place and AIOSpamCastTuHaField then
+		local handled, accepted = AIOSpamCastTuHaField(skillID, level, place)
+		if handled then return accepted end
+	end
+
+	if not (me.GetTarget and OnAddOnUseSkill) then return false end
+	local targetType, targetID = me.GetTarget()
+	local noTarget = (TARGET and TARGET.NO_TARGET) or 0
+	local hadTarget = targetType and targetType ~= noTarget and targetID and targetID > 0
+	if hadTarget then
+		if not SetTarget or not pcall(SetTarget, noTarget, 0) then return false end
+		local currentType, currentID = me.GetTarget()
+		if currentType and currentType ~= noTarget and currentID ~= 0 then return false end
+	end
+
+	PrepareGroundSkillOnTarget(skillID)
+	local ok, result = pcall(OnAddOnUseSkill, skillID, level)
+	if ok and result ~= false and _lastGroundSkillID == skillID then
+		DoSmartSelectPoint(skillID)
+	end
+	_lastGroundSkillID, _lastGroundSkillTime = nil, 0
+	if hadTarget then
+		local currentType, currentID = me.GetTarget()
+		if not currentType or currentType == noTarget or currentID == 0 then
+			pcall(SetTarget, targetType, targetID)
+		end
+	end
+	return ok and result ~= false
 end
 
-local function OnCastPlayerSkill(me, dwSkillID, dwLevel)
+local function OnCastPlayerSkill(me, dwSkillID, dwLevel, atFeet)
 	local nCur = (GetLogicFrameCount and GetLogicFrameCount()) or 0
 	local okOT, nOT = pcall(function() return me.GetOTActionState() end)
 	local bIsChanneling = okOT and tonumber(nOT or 0) == 2
 	local bWasChanneling = false
 
-	-- A ready skill replaces Ngung Than directly, including during preparation.
-	if bIsChanneling and dwSkillID ~= 300 and not IsThaiHu(me) and not IsChannelingNgungThan(me) then
-		if bProtectChannelSkill then return false end
-		if not me.StopCurrentAction then return true end
-		local stopped, result = pcall(function() return me.StopCurrentAction() end)
-		if not stopped or result == false then return true end
-		dwCurrentChannelSkillID = 0
-		szLastOTA = nil
-		bWasChanneling = true
-		bIsChanneling = false
+	-- Dan dao: neu dang kep Ngung Than Tu Khi (300) hoac khong bat bao ve thi ngat dan dao de danh skill moi
+	local bIsNgungThan = IsChannelingNgungThan(me) or (dwCurrentChannelSkillID == 300) or (me.dwForceID == 5 and dwCurrentChannelSkillID ~= 368)
+	if bIsChanneling and dwSkillID ~= 300 then
+		if bIsNgungThan or not bProtectChannelSkill then
+			if me.StopCurrentAction then
+				pcall(function() me.StopCurrentAction() end)
+			end
+			dwCurrentChannelSkillID = 0
+			szLastOTA = nil
+			nNgungThanCooldownUntilFrame = nCur + 6
+			bWasChanneling = true
+			bIsChanneling = false
+		else
+			-- Dang dan dao chieu tan cong / ho tro (nhu Luc Hop Doc Ton 368, Tuy Vu 2235...) va co bao ve dan dao
+			return false
+		end
 	end
 
 	if not (bIsChanneling and bProtectChannelSkill and dwSkillID == 300) then
@@ -2858,29 +2899,32 @@ local function OnCastPlayerSkill(me, dwSkillID, dwLevel)
 		if dwSkillID ~= 300 and nCur + 6 > nNgungThanCooldownUntilFrame then
 			nNgungThanCooldownUntilFrame = nCur + 6
 		end
-		if OnAddOnUseSkill ~= _tXMacroWrapped["_G.OnAddOnUseSkill"] then
+		local bGround = tGroundTargetSkill[dwSkillID] or tCombatGroundSkills[dwSkillID]
+		local selfPlacement = bGround and (atFeet or GetGroundPlacementMode(dwSkillID) == "self")
+		if selfPlacement then
+			local previous = nGroundSkillAtFeet
+			nGroundSkillAtFeet = dwSkillID
+			local ok, accepted = pcall(CastGroundSkillAtFeet, me, dwSkillID, dwLevel)
+			nGroundSkillAtFeet = previous
+			if not ok or not accepted then return false end
+		else
 			PrepareGroundSkillOnTarget(dwSkillID)
+			OnAddOnUseSkill(dwSkillID, dwLevel)
 		end
-		OnAddOnUseSkill(dwSkillID, dwLevel)
 		if dwSkillID == 300 then
 			dwCurrentChannelSkillID = 300
 		end
-		if tGroundTargetSkill[dwSkillID] or dwSkillID == 2212 or (tCombatGroundSkills and tCombatGroundSkills[dwSkillID]) then
+		if not selfPlacement and bGround then
 			DoSmartSelectPoint(dwSkillID)
 		end
 		local now = (GetTime and GetTime()) or 0
 		local skill = (GetSkill and GetSkill(dwSkillID, dwLevel)) or nil
 		local bIsChan = (skill and skill.bIsChannelSkill) or tChannelSkill[dwSkillID]
-		local bIsGround = (tGroundTargetSkill and tGroundTargetSkill[dwSkillID]) or dwSkillID == 2212 or (tCombatGroundSkills and tCombatGroundSkills[dwSkillID])
 		if now > 0 and not tOffGCDSkill[dwSkillID] and not bIsChanneling and not bWasChanneling then
-			local nLock = bIsGround and 650 or (bIsChan and 500 or 260)
+			local nLock = bGround and 650 or (bIsChan and 500 or 260)
 			if now + nLock > nGlobalCastLockUntil then
 				nGlobalCastLockUntil = now + nLock
 			end
-		end
-		local szName = (Table_GetSkillName and Table_GetSkillName(dwSkillID, dwLevel)) or tostring(dwSkillID)
-		if XMCore_Sys then
-			XMCore_Sys("[xMacro] -> " .. tostring(szName))
 		end
 		if bIsChan and bProtectChannelSkill and dwSkillID ~= 300 then
 			return false
@@ -2901,15 +2945,13 @@ RegisterEvent("UPDATE_SELECT_TARGET", function()
 	TarCache:Set(tar)
 end)
 
-local function OpenSkillBoxes()
-	local frame = Wnd.OpenWindow("Interface\\xMacro\\xMacro.ini", "xMacro")
-	local hBox = frame:Lookup("",""):Lookup("Handle_Box")
-	tSkillBox[1] = hBox:Lookup("Box")
-	tSkillBox[2] = hBox:Lookup("Box_P")
-end
-
 RegisterEvent("CUSTOM_DATA_LOADED", function()
-	if arg0 == "Role" then OpenSkillBoxes() end
+	if arg0 == "Role" then
+		local frame = Wnd.OpenWindow("Interface\\xMacro\\xMacro.ini", "xMacro")
+		local hBox = frame:Lookup("",""):Lookup("Handle_Box")
+		tSkillBox[1] = hBox:Lookup("Box")
+		tSkillBox[2] = hBox:Lookup("Box_P")
+	end
 end)
 
 
@@ -3053,9 +3095,39 @@ RegisterEvent("SYNC_ROLE_DATA_END", function()
 	end
 end)
 
+local szFeetPlacement = "@[Ff][Ee][Ee][Tt]"
+local szFeetPrefix = "^%s*%[%s*" .. szFeetPlacement .. "%s*%]%s*"
+local szFeetCondition = "([,;&])%s*" .. szFeetPlacement .. "%s*([,;&])"
+local szFeetSuffix = "%s+" .. szFeetPlacement .. "%s*$"
+
+local function TakeFeetPlacement(condition)
+	if not condition or not condition:find("@", 1, true) then return condition, false end
+	-- Treat a standalone placement option as part of the cast, not a condition.
+	local padded = "," .. condition .. ","
+	local function JoinConditions(before, after)
+		return after == ";" and after or before
+	end
+	local removed
+	local atFeet = false
+	repeat
+		padded, removed = padded:gsub(szFeetCondition, JoinConditions)
+		atFeet = atFeet or removed > 0
+	until removed == 0
+	if not atFeet then return condition, false end
+	local remaining = padded:sub(2, -2):gsub("%s*([,;&])%s*", "%1"):match("^%s*(.-)%s*$")
+	return remaining ~= "" and remaining or nil, true
+end
+
 local function ExecuteSkillCommand(szText)
 	szText = szText or ""
+	local prefixCount = 0
+	local hasPlacement = szText:find("@", 1, true) ~= nil
+	if hasPlacement then
+		szText, prefixCount = szText:gsub(szFeetPrefix, "", 1)
+	end
 	local szCondition, szContent = szText:match("^[ \t]*[%[](.+)[%]][ \t]*(.-)[ \t]*$")
+	local conditionAtFeet
+	szCondition, conditionAtFeet = TakeFeetPlacement(szCondition)
 	szText = szContent or szText
 	szText = string.gsub(szText, "^[ \t]*(.-)[ \t]*$", "%1")
 	local tSkills = SplitString(szText, ",")
@@ -3065,6 +3137,11 @@ local function ExecuteSkillCommand(szText)
 		MeCache:Set(me)
 		TarCache:Set(GetCurrentTargetObject())
 		for _, v in ipairs(tSkills) do
+			local suffixCount = 0
+			if hasPlacement then
+				v, suffixCount = v:gsub(szFeetSuffix, "")
+			end
+			local atFeet = prefixCount > 0 or conditionAtFeet or suffixCount > 0
 			if v == "Nhảy lùi" then
 				local bCool, nLeft, nTotal = me.GetSkillCDProgress(9007, 1)
 				if not bCool or nLeft == 0 and nTotal == 0 then
@@ -3086,7 +3163,7 @@ local function ExecuteSkillCommand(szText)
 				local dwSkillID, dwLevel = GetPlayerSkillInfo(v)
 				if dwSkillID then
 					if UITestCast(dwSkillID, dwLevel, 1) then
-						return OnCastPlayerSkill(me, dwSkillID, dwLevel)
+						return OnCastPlayerSkill(me, dwSkillID, dwLevel, atFeet)
 					elseif dwSkillID == 300 and me.GetOTActionState and me.GetOTActionState() == 2 and IsChannelingNgungThan(me) then
 						return true
 					end
@@ -3123,8 +3200,24 @@ AppendCommand = function(szCmd, fn)
 end
 
 AppendCommand("skill", ExecuteSkillCommand)
-AppendCommand("cast", ExecuteSkillCommand)
-AppendCommand("fcast", ExecuteSkillCommand)
+
+-- The client exposes a single public handler per command. Keep xMacro's
+-- script handlers local and let public casts use AIO when it is loaded.
+xMacro.NativeCastRoutes = {}
+local function RegisterNativeCastCommand(command, nativeHandler)
+	_tCommands[command] = nativeHandler
+	local aioCommands = AIOMacroRuntime and AIOMacroRuntime.CastCommands
+	if not _OrigAppendCommand or (aioCommands and aioCommands[command]) then return end
+
+	_OrigAppendCommand(command, function(text)
+		local commands = AIOMacroRuntime and AIOMacroRuntime.CastCommands
+		local handler = commands and commands[command] or nativeHandler
+		return handler(text)
+	end)
+	xMacro.NativeCastRoutes[command] = true
+end
+RegisterNativeCastCommand("cast", ExecuteSkillCommand)
+RegisterNativeCastCommand("fcast", ExecuteSkillCommand)
 
 AppendCommand("config", function(szText)
 	szText = szText or ""
@@ -3386,9 +3479,16 @@ end)
 --   Ten Buff@3
 -- ================================================================
 
+local function XMCore_Sys(msg)
+    if OutputMessage then
+        OutputMessage("MSG_SYS", tostring(msg) .. "\n")
+    else
+        print(msg)
+    end
+end
 
 AppendCommand("xver", function(szText)
-    XMCore_Sys("[xMacro] Generic Core 1.5 NAME TEST loaded")
+    XMCore_Sys("[xMacro] Core 1.5")
 end)
 
 local function XMCore_IsBusy(me)
@@ -3535,16 +3635,18 @@ tOptions["mbufflv"] = function(szCmp, szVal, me, tar)
 end
 
 -- Generic cast stop. Chi dung khi macro text tu quyet dinh dieu kien can ngat.
-AppendCommand("stopcast", function(szText)
+RegisterNativeCastCommand("stopcast", function(szText)
     local cond = nil
     if szText and szText ~= "" then
         cond = szText:match("^%s*%[(.+)%]%s*$")
+        if not cond and not szText:match("^%s*$") then return end
     end
     if cond and not ProcessCondition(cond) then return end
 
     local me = GetClientPlayer() or MeCache:Get()
-    if not me then return end
-    if XMCore_IsBusy(me) then me.StopCurrentAction() end
+    if me and type(me.StopCurrentAction) == "function" and XMCore_IsBusy(me) then
+        pcall(me.StopCurrentAction)
+    end
 end)
 
 -- Direct skill request, bo qua UITestCast.
@@ -3562,10 +3664,6 @@ AppendCommand("skillraw", function(szText)
     local id, lv = GetPlayerSkillInfo(content)
     if id then
         OnAddOnUseSkill(id, lv)
-        if XMCore_Sys then
-            local szName = (Table_GetSkillName and Table_GetSkillName(id, lv)) or tostring(content)
-            XMCore_Sys("[xMacro Raw] -> " .. tostring(szName))
-        end
         return true
     end
     return false
@@ -4148,13 +4246,13 @@ end
 
 -- Khoi tao an toan UI xMacro.ini
 if Wnd and Wnd.OpenWindow then
-    pcall(OpenSkillBoxes)
+    pcall(Wnd.OpenWindow, "Interface/xMacro/xMacro.ini", "xMacro")
 end
 
 if RegisterEvent then
     pcall(RegisterEvent, "PLAYER_ENTER_SCENE", function()
         if Wnd and Wnd.OpenWindow then
-            pcall(OpenSkillBoxes)
+            pcall(Wnd.OpenWindow, "Interface/xMacro/xMacro.ini", "xMacro")
         end
         if HookUserSelectPoint then pcall(HookUserSelectPoint) end
     end)
@@ -4191,10 +4289,10 @@ function ExecuteMacroCommand(szMacroText)
 
     -- Chi chan khi dang thi trien chuan bi (prepare = 1).
     -- Dang dan dao (channel = 2) thi khong chan de macro quet skill va tu dong ngat dan dao khi danh chieu!
-    if not IsThaiHu(me) and not IsOTStuck(me) then
+    if not IsOTStuck(me) then
         local okOT, nOT = pcall(function() return me.GetOTActionState() end)
         local nOTState = okOT and tonumber(nOT or 0) or 0
-        if nOTState == 1 and not IsChannelingNgungThan(me) then
+        if nOTState == 1 then
             return false
         end
         if nOTState ~= 2 and me.GetSkillPrepareState then
@@ -4301,7 +4399,7 @@ if AppendCommand then
     pcall(AppendCommand, "rl", function() if ReloadUIAddon then ReloadUIAddon() end end)
 end
 
-XMCore_Sys("[xMacro] Generic Core 1.5 San sang (Thai Hu AIO14)")
+XMCore_Sys("[xMacro] Generic Core 1.5 San sang")
 -- ================================================================
 
 -- Private lexical dependencies shared with independently loaded school modules.

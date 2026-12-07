@@ -68,11 +68,11 @@ $bytesMock = [System.Text.Encoding]::UTF8.GetBytes($mock)
 [EngineLua]::luaL_loadbuffer($L, $bytesMock, [System.UIntPtr][uint32]$bytesMock.Length, "mock") | Out-Null
 [EngineLua]::lua_pcall($L, 0, 0, 0) | Out-Null
 
-# Load slots XM00 to XM15
-$slots = 0..15 | ForEach-Object {
-    $n = "{0:D2}" -f $_
-    $file = Get-ChildItem "G:\JXOnline3VN-v2.5.2+launcher\JXOnline3VN-v2.5.2+launcher\interface\xMacro\Native\XM$n*.lua"
-    $file.FullName
+# Load the same slots listed by the native build.
+$repo = Split-Path -Parent $PSScriptRoot
+$manifest = Get-Content -LiteralPath (Join-Path $repo "manifest.json") -Raw | ConvertFrom-Json
+$slots = $manifest.loadOrder | ForEach-Object {
+    Join-Path $repo $_
 }
 
 foreach ($path in $slots) {
