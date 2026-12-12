@@ -5307,8 +5307,9 @@ local function Run(szName)
                                 bMatch = true
                             end
                         end
-                        if bMatch and b.nEndFrame and nCurFrame > 0 then
-                            local nLeft = (b.nEndFrame - nCurFrame) / 16.0
+                        local nEndFrame = tonumber(b.nEndFrame or b.dwEndFrame)
+                        if bMatch and nEndFrame and nCurFrame > 0 then
+                            local nLeft = (nEndFrame - nCurFrame) / 16.0
                             return (nLeft > 0) and nLeft or 0
                         end
                     end
@@ -5471,11 +5472,12 @@ local function Run(szName)
         bMoving = (me.nMoveState ~= nStand)
     end
 
-    local bIsPreparing, dwPrepSkillID = false, 0
-    if me.GetSkillPrepareState then
+    local function ReadPrepareState()
         local ok, preparing, id = pcall(function() return me.GetSkillPrepareState() end)
-        if ok and preparing then bIsPreparing, dwPrepSkillID = true, tonumber(id) or 0 end
+        local active = ok and (preparing == true or preparing == 1)
+        return ok, active, active and (tonumber(id) or 0) or 0
     end
+    local _, bIsPreparing, dwPrepSkillID = ReadPrepareState()
     local okOT, nOT = pcall(function() return me.GetOTActionState() end)
     local bIsOT = okOT and tonumber(nOT or 0) ~= 0
     -- Upward prepare casts deliver damage on completion. Preserve them while
@@ -5657,7 +5659,7 @@ local function Run(szName)
             if CombatTrace then CombatTrace("[xMacro DOT] STOP_REJECTED; wait for current cast") end
             return false
         end
-        local ok,preparing=pcall(function() return me.GetSkillPrepareState() end)
+        local ok,preparing=ReadPrepareState()
         local okOT2,ot=pcall(function() return me.GetOTActionState() end)
         if not ok or not okOT2 or preparing or tonumber(ot or 0) ~= 0 then
             diag.decision="WAIT_DOT_STOP_ACK";return false
@@ -5795,12 +5797,19 @@ local function Run(szName)
     local bHas714 = HasTargetBuff(714, "Chung Linh")
     local bHasLanThoi = HasTargetLanThoi()
 
-    -- When three DOTs are up, refresh Tứ Du before detonating if needed.
-    if not HasLoanTuuBuff() and bHas666
-        and bHas714 and bHasLanThoi and IsSkillReady(182) then
+    -- Under Loạn Tửu, the last two seconds allow a two-DOT detonation.
+    local inLoanTuu = HasLoanTuuBuff()
+    local canDetonate = CanDetonateLT() or (not inLoanTuu and bHas666 and bHas714 and bHasLanThoi)
+    if canDetonate and IsSkillReady(182) then
         if bTuDuReady then return Cast(182, "Ngoc Thach Cau Phan") end
-        if (not bMoving or HasThuyNguyetBuff()) and IsSkillReady(179) then
-            return Cast(179, "Duong Minh Chi")
+        local canRefresh = not bMoving or HasThuyNguyetBuff() or (inLoanTuu and HasPlayerBuff(2726))
+        if dwPrepSkillID == 179 or canRefresh then
+            if not bIsPreparing and not bIsOT and IsSkillReady(179) then
+                return Cast(179, "Duong Minh Chi")
+            end
+            -- Let DMC grant Tứ Du before filler can refresh Phệ Cốt by cancelling it.
+            diag.decision = "WAIT_TU_DU_DMC"
+            return false
         end
     end
 
@@ -5808,13 +5817,7 @@ local function Run(szName)
     -- I. ROTATION KHI CO BUFF LOAN TUU THANH HA (2645/2719):
     -- During LT, detonate two DOTs directly near buff end; never add Lan Thoi.
     -- A main DOT with less than 5s remaining vetoes this detonation.
-    if HasLoanTuuBuff() then
-        if CanDetonateLT() and IsSkillReady(182) then
-            if bTuDuReady then return Cast(182, "Ngoc Thach Cau Phan") end
-            if (not bMoving or HasPlayerBuff(2726) or HasThuyNguyetBuff()) and IsSkillReady(179) then
-                return Cast(179, "Duong Minh Chi")
-            end
-        end
+    if inLoanTuu then
         -- 1. Buff lai Thuong Duong Chi neu bi no DOT / thieu DOT
         if bNeedTD
             and not (cycle.dots[666] and not cycle.dots[666].confirmed) and IsSkillReady(180) then
@@ -5923,6 +5926,7 @@ local function Run(szName)
     -- Bich Lac may use the pendant only when the normal combo chooses NT.
     if id == 182 and HasPlayerBuff(2495, "Bích Lạc") then pendant=true end
     if not id then
+        if diag.decision == "WAIT_TU_DU_DMC" then return false end
         diag.decision="NO_CANDIDATE"
         -- Preserve custom idle fallback without allowing its stopota lines to
         -- re-enter while any cast is protected or a selected skill is blocked.
@@ -5973,7 +5977,7 @@ local function Run(szName)
         end
         -- Some clients acknowledge StopCurrentAction asynchronously. Never send
         -- a follow-up into the old cast, and never repeat Stop for that cast.
-        local ok, preparing = pcall(function() return me.GetSkillPrepareState() end)
+        local ok, preparing = ReadPrepareState()
         local okOT2, ot = pcall(function() return me.GetOTActionState() end)
         if not ok or not okOT2 or preparing or tonumber(ot or 0) ~= 0 then return false end
         cycle.stopAttempt = nil
