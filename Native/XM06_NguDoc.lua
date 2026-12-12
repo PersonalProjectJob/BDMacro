@@ -23,6 +23,11 @@ local DEFAULT_NGUDOC_DOCKINH_MACRO = [[
 #name NguDoc_DocKinh_80
 #tip Macro Ngu Doc Doc Kinh PVE v80: Uu tien Linh Xa (Ao Kich) > Ngoc Thiem > Thanh Hat + 3 DoT + Hat Tam
 
+-- Đổi vũ khí kể cả khi đang vận công.
+/equipwpforce [nowp:Đông Vô Khiên Dương,xmbufftime:Thủy-Thống Thiết<2.5] Đông Vô Khiên Dương
+/equipwpforce [nowp:Đông Vô Khiên Dương,xmnobuff:Thủy-Thống Thiết] Đông Vô Khiên Dương
+/equipwpforce [xmbuffstack:Thủy-Thống Thiết=10,xmbufftime:Thủy-Thống Thiết>2.4,nowp:Hoa Luyến Lưu Niên] Hoa Luyến Lưu Niên
+
 -- 0. Bao ve ky nang dan dao & chi ngat Hat Tam khi di chuyen
 /config channel-on
 
@@ -101,6 +106,13 @@ local DEFAULT_NGUDOC_BOTHIEN_MACRO = [[
 
 local function CreateDocKinh(deps)
     local H = xMacro.Schools.BuildCombatHelpers(deps)
+    -- Run only the equipment lines from the template. The full text runner
+    -- skips preparing casts, while forced swaps must work during those casts.
+    local weaponRules = {}
+    for args in DEFAULT_NGUDOC_DOCKINH_MACRO:gmatch("/equipwpforce ([^\r\n]+)") do
+        weaponRules[#weaponRules + 1] = args
+    end
+
     local tDocKinhState = {
         lastXaAnhFrame = -999,
         lastPetAttackFrame = -999,
@@ -134,6 +146,13 @@ local function CreateDocKinh(deps)
     local function Run()
         local me = GetClientPlayer()
         if not me then return false end
+
+        if deps.XMCore_EquipWeaponForce and me.GetItem and me.GetBoxSize and me.GetEquipPos
+            and INVENTORY_INDEX and EQUIPMENT_INVENTORY and OnExchangeItem then
+            for _, args in ipairs(weaponRules) do
+                pcall(deps.XMCore_EquipWeaponForce, args)
+            end
+        end
 
         local nCurFrame = (GetLogicFrameCount and GetLogicFrameCount()) or 0
         local nStand = (MOVE_STATE and MOVE_STATE.ON_STAND) or 0

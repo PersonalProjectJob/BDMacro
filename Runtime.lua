@@ -1403,7 +1403,7 @@ local tStaticBuffNames = {
 	["Bích Thủy Thao Thiên"] = 113, ["Bich Thuy Thao Thien"] = 113, ["bich thuy thao thien"] = 113, ["Bích Thủy"] = 113, ["Bich Thuy"] = 113, ["bich thuy"] = 113, ["碧水滔天"] = 113,
 	["Thủy Nguyệt Vô Gian"] = 412, ["Thuy Nguyet Vo Gian"] = 412, ["thuy nguyet vo gian"] = 412, ["Thủy Nguyệt"] = 412, ["Thuy Nguyet"] = 412, ["thuy nguyet"] = 412, ["水月无间"] = 412,
 	["Cấp Khúc"] = 2920, ["Cap Khuc"] = 2920,
-	["Thủy Thông Thiết"] = 4761, ["Thuy Thong Thiet"] = 4761,
+	["Thủy-Thống Thiết"] = 4761, ["Thủy Thống Thiết"] = 4761, ["Thủy Thông Thiết"] = 4761, ["Thuy Thong Thiet"] = 4761,
 	["Phệ Cốt"] = 886, ["Phe Cot"] = 886, ["phe cot"] = 886, ["phệ cốt"] = 886, ["噬骨"] = 886,
 	["Tĩnh Minh"] = 4882, ["Tinh Minh"] = 4882, ["tinh minh"] = 4882,
 	["Tứ Du"] = 4883, ["Tu Du"] = 4883,
@@ -4991,6 +4991,7 @@ function xMacro.Core.SchoolDependencies()
         GetDistanceByTarget = GetDistanceByTarget,
         XMCore_Sys = XMCore_Sys,
         XMCore_UseEquipSlot = XMCore_UseEquipSlot,
+        XMCore_EquipWeaponForce = _tCommands.equipwpforce,
         tLastCast = tLastCast,
         tSkillCastFrame = tSkillCastFrame,
         DoSmartSelectPoint = DoSmartSelectPoint,
@@ -6094,6 +6095,11 @@ local DEFAULT_NGUDOC_DOCKINH_MACRO = [[
 #name NguDoc_DocKinh_80
 #tip Macro Ngu Doc Doc Kinh PVE v80: Uu tien Linh Xa (Ao Kich) > Ngoc Thiem > Thanh Hat + 3 DoT + Hat Tam
 
+-- Đổi vũ khí kể cả khi đang vận công.
+/equipwpforce [nowp:Đông Vô Khiên Dương,xmbufftime:Thủy-Thống Thiết<2.5] Đông Vô Khiên Dương
+/equipwpforce [nowp:Đông Vô Khiên Dương,xmnobuff:Thủy-Thống Thiết] Đông Vô Khiên Dương
+/equipwpforce [xmbuffstack:Thủy-Thống Thiết=10,xmbufftime:Thủy-Thống Thiết>2.4,nowp:Hoa Luyến Lưu Niên] Hoa Luyến Lưu Niên
+
 -- 0. Bao ve ky nang dan dao & chi ngat Hat Tam khi di chuyen
 /config channel-on
 
@@ -6172,6 +6178,13 @@ local DEFAULT_NGUDOC_BOTHIEN_MACRO = [[
 
 local function CreateDocKinh(deps)
     local H = xMacro.Schools.BuildCombatHelpers(deps)
+    -- Run only the equipment lines from the template. The full text runner
+    -- skips preparing casts, while forced swaps must work during those casts.
+    local weaponRules = {}
+    for args in DEFAULT_NGUDOC_DOCKINH_MACRO:gmatch("/equipwpforce ([^\r\n]+)") do
+        weaponRules[#weaponRules + 1] = args
+    end
+
     local tDocKinhState = {
         lastXaAnhFrame = -999,
         lastPetAttackFrame = -999,
@@ -6205,6 +6218,13 @@ local function CreateDocKinh(deps)
     local function Run()
         local me = GetClientPlayer()
         if not me then return false end
+
+        if deps.XMCore_EquipWeaponForce and me.GetItem and me.GetBoxSize and me.GetEquipPos
+            and INVENTORY_INDEX and EQUIPMENT_INVENTORY and OnExchangeItem then
+            for _, args in ipairs(weaponRules) do
+                pcall(deps.XMCore_EquipWeaponForce, args)
+            end
+        end
 
         local nCurFrame = (GetLogicFrameCount and GetLogicFrameCount()) or 0
         local nStand = (MOVE_STATE and MOVE_STATE.ON_STAND) or 0
