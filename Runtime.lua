@@ -4246,17 +4246,18 @@ local function XMCore_EquipWeapon(name, force)
     if not box then return false end
 
     local item = me.GetItem(box, x)
-    if not item then return false end
+    if not item or not XMCore_SameName(item.szName, name) then return false end
 
     local code, equipPos = me.GetEquipPos(box, x)
     if code ~= 1 or not equipPos then return false end
 
     local now = type(GetLogicFrameCount) == "function" and GetLogicFrameCount() or 0
-    if now - XMCore_LastSwapFrame < 2 then return false end
+    if now >= XMCore_LastSwapFrame and now - XMCore_LastSwapFrame < 2 then return false end
 
-    OnExchangeItem(box, x, INVENTORY_INDEX.EQUIP, equipPos)
+    local result = OnExchangeItem(box, x, INVENTORY_INDEX.EQUIP, equipPos)
     XMCore_LastSwapFrame = now
-    return true
+    -- The slot identifies an attempted exchange, not a confirmed equip.
+    return result ~= false, equipPos
 end
 
 local function XMCore_ParseCondContent(szText)
@@ -4274,12 +4275,18 @@ AppendCommand("equipwp", function(szText)
     XMCore_EquipWeapon(name, false)
 end)
 
-AppendCommand("equipwpforce", function(szText)
+local function XMCore_EquipWeaponForce(szText)
     local cond, name = XMCore_ParseCondContent(szText)
     if not name or name == "" then return end
     if cond and not ProcessCondition(cond) then return end
     if szBeforeCmd ~= "" and not ProcessCondition(szBeforeCmd) then return end
-    XMCore_EquipWeapon(name, true)
+    local accepted, slot = XMCore_EquipWeapon(name, true)
+    if slot then return name, slot, accepted end
+end
+
+-- Public equipment lines must not stop execution of the remaining macro.
+AppendCommand("equipwpforce", function(szText)
+    XMCore_EquipWeaponForce(szText)
 end)
 
 local function XMCore_UseEquipSlot(pos, force)
@@ -4991,7 +4998,8 @@ function xMacro.Core.SchoolDependencies()
         GetDistanceByTarget = GetDistanceByTarget,
         XMCore_Sys = XMCore_Sys,
         XMCore_UseEquipSlot = XMCore_UseEquipSlot,
-        XMCore_EquipWeaponForce = _tCommands.equipwpforce,
+        XMCore_EquipWeaponForce = XMCore_EquipWeaponForce,
+        XMCore_SameName = XMCore_SameName,
         tLastCast = tLastCast,
         tSkillCastFrame = tSkillCastFrame,
         DoSmartSelectPoint = DoSmartSelectPoint,
@@ -6185,6 +6193,53 @@ local function CreateDocKinh(deps)
         weaponRules[#weaponRules + 1] = args
     end
 
+    -- An exchange addresses a bag slot. Repeating it before the equipment
+    -- update arrives can put the previous weapon straight back on.
+    local pendingSwap, burstEquipped, holdReturn
+    local function UpdateWeapon(me, now)
+        local fps = tonumber(GLOBAL and GLOBAL.GAME_FPS) or 16
+        if fps <= 0 then fps = 16 end
+        local function recent(swap, seconds)
+            return swap and swap.owner == me.dwID and now >= swap.frame
+                and now - swap.frame < seconds * fps
+        end
+
+        if recent(holdReturn, 3.1) then return end
+        holdReturn = nil
+        if pendingSwap then
+            local swap = pendingSwap
+            if recent(swap, swap.timeout) then
+                local item = me.GetItem(INVENTORY_INDEX.EQUIP, swap.slot)
+                if not item or not deps.XMCore_SameName(item.szName, swap.name) then return end
+                -- If equipping Hoa Luyen immediately lost the buff, do not
+                -- re-enter on the stale ten stacks visible after swapping back.
+                if swap.name == "Hoa Luyến Lưu Niên" then
+                    burstEquipped = {owner = me.dwID, frame = now}
+                elseif swap.quickReturn then
+                    holdReturn = {owner = me.dwID, frame = now}
+                end
+            end
+            pendingSwap = nil
+            if holdReturn then return end
+        end
+
+        -- Re-evaluate the buff and locate the item again, even on timeout.
+        for _, args in ipairs(weaponRules) do
+            local name, slot, accepted = deps.XMCore_EquipWeaponForce(args)
+            if slot then
+                -- Only an explicit rejection is safe to retry early. A nil
+                -- client result can still have an exchange in flight.
+                pendingSwap = {
+                    owner = me.dwID, frame = now, name = name, slot = slot,
+                    timeout = accepted and 2 or 0.5,
+                    quickReturn = name == "Đông Vô Khiên Dương" and recent(burstEquipped, 0.5),
+                }
+                burstEquipped = nil
+                return
+            end
+        end
+    end
+
     local tDocKinhState = {
         lastXaAnhFrame = -999,
         lastPetAttackFrame = -999,
@@ -6219,14 +6274,12 @@ local function CreateDocKinh(deps)
         local me = GetClientPlayer()
         if not me then return false end
 
+        local nCurFrame = (GetLogicFrameCount and GetLogicFrameCount()) or 0
         if deps.XMCore_EquipWeaponForce and me.GetItem and me.GetBoxSize and me.GetEquipPos
             and INVENTORY_INDEX and EQUIPMENT_INVENTORY and OnExchangeItem then
-            for _, args in ipairs(weaponRules) do
-                pcall(deps.XMCore_EquipWeaponForce, args)
-            end
+            pcall(UpdateWeapon, me, nCurFrame)
         end
 
-        local nCurFrame = (GetLogicFrameCount and GetLogicFrameCount()) or 0
         local nStand = (MOVE_STATE and MOVE_STATE.ON_STAND) or 0
         local bMoving = (me.nMoveState or 0) ~= nStand
 

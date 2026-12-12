@@ -3681,17 +3681,18 @@ local function XMCore_EquipWeapon(name, force)
     if not box then return false end
 
     local item = me.GetItem(box, x)
-    if not item then return false end
+    if not item or not XMCore_SameName(item.szName, name) then return false end
 
     local code, equipPos = me.GetEquipPos(box, x)
     if code ~= 1 or not equipPos then return false end
 
     local now = type(GetLogicFrameCount) == "function" and GetLogicFrameCount() or 0
-    if now - XMCore_LastSwapFrame < 2 then return false end
+    if now >= XMCore_LastSwapFrame and now - XMCore_LastSwapFrame < 2 then return false end
 
-    OnExchangeItem(box, x, INVENTORY_INDEX.EQUIP, equipPos)
+    local result = OnExchangeItem(box, x, INVENTORY_INDEX.EQUIP, equipPos)
     XMCore_LastSwapFrame = now
-    return true
+    -- The slot identifies an attempted exchange, not a confirmed equip.
+    return result ~= false, equipPos
 end
 
 local function XMCore_ParseCondContent(szText)
@@ -3709,12 +3710,18 @@ AppendCommand("equipwp", function(szText)
     XMCore_EquipWeapon(name, false)
 end)
 
-AppendCommand("equipwpforce", function(szText)
+local function XMCore_EquipWeaponForce(szText)
     local cond, name = XMCore_ParseCondContent(szText)
     if not name or name == "" then return end
     if cond and not ProcessCondition(cond) then return end
     if szBeforeCmd ~= "" and not ProcessCondition(szBeforeCmd) then return end
-    XMCore_EquipWeapon(name, true)
+    local accepted, slot = XMCore_EquipWeapon(name, true)
+    if slot then return name, slot, accepted end
+end
+
+-- Public equipment lines must not stop execution of the remaining macro.
+AppendCommand("equipwpforce", function(szText)
+    XMCore_EquipWeaponForce(szText)
 end)
 
 local function XMCore_UseEquipSlot(pos, force)
@@ -4399,7 +4406,8 @@ function xMacro.Core.SchoolDependencies()
         GetDistanceByTarget = GetDistanceByTarget,
         XMCore_Sys = XMCore_Sys,
         XMCore_UseEquipSlot = XMCore_UseEquipSlot,
-        XMCore_EquipWeaponForce = _tCommands.equipwpforce,
+        XMCore_EquipWeaponForce = XMCore_EquipWeaponForce,
+        XMCore_SameName = XMCore_SameName,
         tLastCast = tLastCast,
         tSkillCastFrame = tSkillCastFrame,
         DoSmartSelectPoint = DoSmartSelectPoint,
