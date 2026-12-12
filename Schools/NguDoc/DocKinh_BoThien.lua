@@ -4,9 +4,9 @@ local DEFAULT_NGUDOC_DOCKINH_MACRO = [[
 #tip Macro Ngu Doc Doc Kinh PVE v80: Uu tien Linh Xa (Ao Kich) > Ngoc Thiem > Thanh Hat + 3 DoT + Hat Tam
 
 -- Đổi vũ khí kể cả khi đang vận công.
-/equipwpforce [nowp:Đông Vô Khiên Dương,xmbufftime:Thủy-Thống Thiết<2.5] Đông Vô Khiên Dương
+/equipwpforce [nowp:Đông Vô Khiên Dương,xmbufftime:Thủy-Thống Thiết<=3.1] Đông Vô Khiên Dương
 /equipwpforce [nowp:Đông Vô Khiên Dương,xmnobuff:Thủy-Thống Thiết] Đông Vô Khiên Dương
-/equipwpforce [xmbuffstack:Thủy-Thống Thiết=10,xmbufftime:Thủy-Thống Thiết>2.4,nowp:Hoa Luyến Lưu Niên] Hoa Luyến Lưu Niên
+/equipwpforce [xmbuffstack:Thủy-Thống Thiết=10,xmbufftime:Thủy-Thống Thiết>3.1,nowp:Hoa Luyến Lưu Niên] Hoa Luyến Lưu Niên
 
 -- 0. Bao ve ky nang dan dao & chi ngat Hat Tam khi di chuyen
 /config channel-on
